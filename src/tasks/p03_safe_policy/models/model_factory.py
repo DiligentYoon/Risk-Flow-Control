@@ -7,10 +7,11 @@ from lib.model.model import Model
 from lib.env.env import Env
 
 from tasks.p03_safe_policy.buffer.reach_avoid_buffer import ReachAvoidBuffer
-from tasks.p03_safe_policy.models.reach_avoid_model import ReachAvoidCritic, ReachAvoidActor, ValueCritic
+from tasks.p03_safe_policy.models.reach_avoid_model import ReachAvoidCritic, ReachAvoidActor, ValueCritic, TimeCompensator
 
 class ReachAvoidModelFactory:
     def __init__(self,
+                 agent_cfg:dict[str, Union[dict, Any]],
                  buffer_cfg: dict[str, Union[dict, Any]],
                  model_cfg: dict[str, Union[dict, Any]],
                  device: Union[torch.device, str]):
@@ -21,6 +22,7 @@ class ReachAvoidModelFactory:
         :param model_cfg: configuration dictionary of model class
         :param device: torch device
         """
+        self.agent_cfg = agent_cfg
         self.buffer_cfg = buffer_cfg
         self.model_cfg = model_cfg
         self.device = device
@@ -87,11 +89,15 @@ class ReachAvoidModelFactory:
                 ra_critic = ReachAvoidCritic(num_states=self.state_size[uid],
                                              device=self.device,
                                              M=self.model_cfg["ra_value"]["M"])
+                time_compensator = TimeCompensator(num_states=self.state_size[uid],
+                                                   device=self.device,
+                                                   ra_gamma=self.agent_cfg["ra_discount_factor"])
 
                 models[uid] = {
                                 'actor': actor,
                                 'value_critic': value_critic,
                                 'ra_critic': ra_critic,
+                                'time_compensator': time_compensator,
                               }
         else:
             actor = ReachAvoidActor(num_observations=self.observation_size,
@@ -105,11 +111,15 @@ class ReachAvoidModelFactory:
             ra_critic = ReachAvoidCritic(num_states=self.state_size,
                                          device=self.device,
                                          M=self.model_cfg["ra_value"]["M"])
+            time_compensator = TimeCompensator(num_states=self.state_size,
+                                               device=self.device,
+                                               ra_gamma=self.agent_cfg["ra_discount_factor"])
 
             models = {
                         "actor": actor,
                         "value_critic": value_critic,
                         "ra_critic": ra_critic,
+                        "time_compensator": time_compensator,
                      }
 
         return models

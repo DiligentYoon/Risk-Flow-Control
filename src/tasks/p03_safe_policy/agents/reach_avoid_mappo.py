@@ -1,6 +1,7 @@
 from typing import Any, Union, Dict, Sequence, Mapping
 
 import copy
+import math
 import itertools
 import gymnasium as gym
 from packaging import version
@@ -32,6 +33,7 @@ class ReachAvoidMAPPO(MultiAgent):
         self.actors = {uid: self.model[uid].get("actor", None).to(self.device) for uid in self.possible_agents}
         self.value_critics = {uid: self.model[uid].get("value_critic", None).to(self.device) for uid in self.possible_agents}
         self.ra_critics = {uid: self.model[uid].get("ra_critic", None).to(self.device) for uid in self.possible_agents}
+        self.time_compensators = {uid: self.model[uid].get("time_compensator", None).to(self.device) for uid in self.possible_agents}
         
         self.value_standardizers = {uid: RunningMeanStd(shape=1, device=device) for uid in self.possible_agents}
         self.ra_standardizers = {uid: RunningMeanStd(shape=1, device=device) for uid in self.possible_agents}
@@ -69,10 +71,12 @@ class ReachAvoidMAPPO(MultiAgent):
             actor = self.actors[uid]
             value_critic = self.value_critics[uid]
             ra_critic = self.ra_critics[uid]
+            time_compensator = self.time_compensators[uid]
 
             self.optimizers[uid] = torch.optim.Adam(itertools.chain(actor.parameters(), 
                                                                     value_critic.parameters(),
-                                                                    ra_critic.parameters()), lr=self.learning_rate)
+                                                                    ra_critic.parameters(),
+                                                                    time_compensator.parameters()), lr=self.learning_rate)
             
         # Set up learning rate scheduler
         if self.learning_rate_scheduler is not None:
@@ -86,6 +90,7 @@ class ReachAvoidMAPPO(MultiAgent):
                 'actor': self.actors[uid],
                 'value_critic': self.value_critics[uid],
                 'ra_critic': self.ra_critics[uid],
+                'time_compensator': self.time_compensators[uid],
                 'value_standardizer': self.value_standardizers[uid],
                 'ra_standardizer': self.ra_standardizers[uid],
                 'optimizer': self.optimizers[uid],
@@ -97,14 +102,14 @@ class ReachAvoidMAPPO(MultiAgent):
                               "actions", "action_log_probs",
                               "value_preds", "rewards",
                               "g_values", "l_values", 
-                              "value_returns", "ra_returns", 
+                              "value_returns", "ra_returns", "comp_returns",
                               "value_advantages", "ra_advantages",
                               "terminated", "truncated"]
 
         self.tensors_names_for_updates = ["observations", "states", "next_states",
                                           "actions", "action_log_probs",
                                           "g_values", "l_values",
-                                          "value_returns", "ra_returns", 
+                                          "value_returns", "ra_returns", "comp_returns",
                                           "value_advantages", "ra_advantages",]
         
         self.set_running_mode("eval")
@@ -139,6 +144,7 @@ class ReachAvoidMAPPO(MultiAgent):
                     rewards: torch.Tensor,
                     g_values: torch.Tensor,
                     l_values: torch.Tensor,
+                    comp_values: torch.Tensor,
                     next_observations: torch.Tensor,
                     next_states: Union[torch.Tensor | None],
                     truncated: torch.Tensor,
@@ -158,11 +164,17 @@ class ReachAvoidMAPPO(MultiAgent):
             with torch.no_grad():
                 value_preds, _, _ = self.value_critics[uid](states[uid]) # [E, 1]
                 ra_preds, _, _ = self.ra_critics[uid](states[uid])
+                comp_preds, _, _ = self.time_compensators[uid](next_states[uid])
                 value_preds = self.value_standardizers[uid].destandardize(value_preds)
                 ra_preds = self.ra_standardizers[uid].destandardize(ra_preds)
             # time-limit (truncation) bootstrapping
             if self.time_limit_bootstrap:
                 buffer_rewards[:, i:i+1] += self.discount_factor * value_preds * truncated # [E, 1]
+
+            # complete compensator target
+            comp_preds[:, 0] *= self.ra_discount_factor
+            comp_preds[:, 1] *= math.sqrt(self.ra_discount_factor)
+            comp_returns = torch.where(comp_values < 0, comp_preds, comp_values) # -1 masking: bootstrapping
 
             self.buffer[uid].add_samples(observations=observations[uid],
                                          states=states[uid],
@@ -170,6 +182,7 @@ class ReachAvoidMAPPO(MultiAgent):
                                          rewards=buffer_rewards[:, i].unsqueeze(-1),
                                          g_values=g_values,
                                          l_values=l_values,
+                                         comp_returns=comp_returns,
                                          next_observations=next_observations[uid],
                                          next_states=next_states[uid],
                                          truncated=truncated,
@@ -187,6 +200,7 @@ class ReachAvoidMAPPO(MultiAgent):
         cumulative_ra_policy_loss = 0
         cumulative_entropy_loss = 0
         cumulative_value_loss = 0
+        cumulative_comp_loss = 0
         cumulative_ra_loss = 0
         cumulative_approx_kl = 0
         learning_rate = {uid: 0.0 for uid in self.possible_agents}
@@ -246,6 +260,7 @@ class ReachAvoidMAPPO(MultiAgent):
                         sampled_l,
                         sampled_value_returns,
                         sampled_ra_returns,
+                        sampled_comp_returns,
                         sampled_value_advantages,
                         sampled_ra_advantages,
                     ) = mb
@@ -262,13 +277,16 @@ class ReachAvoidMAPPO(MultiAgent):
                     if len(new_log_probs.shape) != len(sampled_action_log_probs.shape):
                         new_log_probs = new_log_probs.reshape(sampled_action_log_probs.shape)
 
-                    # Compute approximate KL divergence
+                    # compensator factor loss
+                    predicted_compensator_factors, _, _ = self.time_compensators[uid](sampled_states, update_rms=not epoch)
+                    comp_loss = F.mse_loss(sampled_comp_returns, predicted_compensator_factors)
+
+                    # compute approximate KL divergence
                     with torch.no_grad():
                         ratio = new_log_probs - sampled_action_log_probs
                         kl_divergence = ((torch.exp(ratio) - 1) - ratio).mean()
                         kl_divergences.append(kl_divergence)
                     
-                    # Compute entropy loss
                     if self.entropy_loss_scale:
                         entropy_loss = -self.entropy_loss_scale * dist_entropy
                     else:
@@ -303,6 +321,7 @@ class ReachAvoidMAPPO(MultiAgent):
                     cumulative_reward_policy_loss += reward_policy_loss.item()
                     cumulative_ra_policy_loss += ra_policy_loss.item()
                     cumulative_value_loss += value_loss.item()
+                    cumulative_comp_loss += comp_loss.item()
                     cumulative_ra_loss += ra_loss.item()
                     cumulative_approx_kl += kl_divergence.item()
                     if self.entropy_loss_scale:
@@ -330,7 +349,7 @@ class ReachAvoidMAPPO(MultiAgent):
 
                     # Optimization step
                     self.optimizers[uid].zero_grad()
-                    (policy_loss + entropy_loss + value_loss + ra_loss).backward()
+                    (policy_loss + entropy_loss + value_loss + ra_loss + comp_loss).backward()
 
                     if self.grad_norm_clip > 0:
                         nn.utils.clip_grad_norm_(itertools.chain(self.actors[uid].parameters(), self.value_critics[uid].parameters()), self.grad_norm_clip)
@@ -349,6 +368,7 @@ class ReachAvoidMAPPO(MultiAgent):
         mean_reward_policy_loss = cumulative_reward_policy_loss / (self.learning_epochs * self.mini_batches * self.num_agents)
         mean_ra_policy_loss = cumulative_ra_policy_loss / (self.learning_epochs * self.mini_batches * self.num_agents)
         mean_value_loss = cumulative_value_loss / (self.learning_epochs * self.mini_batches * self.num_agents)
+        mean_comp_loss = cumulative_comp_loss / (self.learning_epochs * self.mini_batches * self.num_agents)
         mean_ra_loss = cumulative_ra_loss / (self.learning_epochs * self.mini_batches * self.num_agents)
         mean_entropy_loss = cumulative_entropy_loss / (self.learning_epochs * self.mini_batches * self.num_agents)
         mean_kl_divergence = cumulative_approx_kl / (self.learning_epochs * self.mini_batches * self.num_agents)
@@ -360,6 +380,7 @@ class ReachAvoidMAPPO(MultiAgent):
             "reward_policy_loss": mean_reward_policy_loss, 
             "ra_policy_loss": mean_ra_policy_loss, 
             "value_loss": mean_value_loss, 
+            "comp_loss": mean_comp_loss,
             "ra_loss": mean_ra_loss, 
             "entropy_loss": mean_entropy_loss,
 

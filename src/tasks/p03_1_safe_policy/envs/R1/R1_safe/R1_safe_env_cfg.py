@@ -110,4 +110,7 @@ class R1SafePlayEnvCfg(R1SafeEnvCfg):
         self.viz_data = {"real_risk_value": 0,
                          "pred_risk_value": 0,
                          "reach_avoid_value": 0,
+                         "compensator_gamma": 0,
+                         "compensator_gamma_sqrt": 0,
+                         "compensator_factor": 0,
                          "prediction_error": 0}

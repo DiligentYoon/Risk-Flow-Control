@@ -131,7 +131,8 @@ def main():
     else:
         raise RuntimeError("Replaybuffer for Off-policy algorithm is not implemented yet.")
 
-    model_factory = ReachAvoidModelFactory(buffer_cfg=cfg["buffer"],
+    model_factory = ReachAvoidModelFactory(agent_cfg=cfg["agent"],
+                                           buffer_cfg=cfg["buffer"],
                                            model_cfg=cfg["models"],
                                            device=env.device)
     buffer = model_factory.generate_buffers(env=env)
@@ -198,10 +199,14 @@ def main():
 
     target_value_thr = cfg["models"]["ra_value"]["value_thr"]
     target_fidelity_thr = cfg["models"]["ra_value"]["fidelity_thr"]
+    continuing_target_thr = cfg["models"]["ra_value"]["continuing_target_thr"]
     anchor_safety_value = pred_agent.predict(safety_states)
-    next_pred_safety_value    = torch.zeros_like(anchor_safety_value, dtype=torch.float32, device=env.device)
-    ra_success = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
+    current_pred_compensate_gamma = torch.empty((env.num_envs, 2), dtype=torch.float32, device=env.device)
+    current_pred_reach_avoid_value = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
+    current_pred_compensate_factor = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
+    next_pred_safety_value    = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
 
+    ra_success = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
     target_reached = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
     next_target_reached = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
     target_reached_mask = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
@@ -232,6 +237,21 @@ def main():
             if not multi_agent:
                 current_pred_reach_avoid_value, _, _ = agent.ra_critic(states)
                 current_pred_reach_avoid_value = agent.ra_standardizer.destandardize(current_pred_reach_avoid_value)
+                current_pred_compensate_gamma, _, _ = agent.time_compensator(states)
+            else:
+                current_pred_reach_avoid_value.fill_(0)
+                current_pred_compensate_gamma.fill_(0)
+                state_per_agent = states.reshape(env.num_envs, model_factory.num_agents, -1)
+                for i, uid in enumerate(model_factory.possible_agents):
+                    current_pred_reach_avoid_value_i, _, _ = agent.ra_critics[uid](state_per_agent[:, i])
+                    current_pred_reach_avoid_value_i = agent.ra_standardizers[uid].destandardize(current_pred_reach_avoid_value_i)
+                    current_pred_compensate_factor_i, _, _ = agent.time_compensators[uid](state_per_agent[:, i])
+
+                    current_pred_reach_avoid_value += current_pred_reach_avoid_value_i
+                    current_pred_compensate_gamma += current_pred_compensate_factor_i
+                current_pred_reach_avoid_value /= model_factory.num_agents
+                current_pred_compensate_gamma /= model_factory.num_agents
+
             current_pred_safety_value = pred_agent.predict(safety_states)
             next_pred_safety_value = pred_agent.predict(final_safety_states)
             delta_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
@@ -252,7 +272,7 @@ def main():
             fail = terminated
             next_target_reached = (next_pred_safety_value < target_value_thr) & (torch.abs(next_pred_safety_value - final_safety_values) < target_fidelity_thr)
             continuous_target_reach = torch.where(target_reached & next_target_reached, continuous_target_reach + 1, 0)
-            target_reached_mask |= continuous_target_reach >= 10
+            target_reached_mask |= continuous_target_reach >= continuing_target_thr
             ra_success |= target_reached_mask & ~fail
                 
             timestep += 1
@@ -360,6 +380,9 @@ def main():
             infos["viz_data"]["real_risk_value"] = safety_values
             infos["viz_data"]["pred_risk_value"] = current_pred_safety_value
             infos["viz_data"]["reach_avoid_value"] = current_pred_reach_avoid_value if not multi_agent else torch.zeros_like(safety_values)
+            infos["viz_data"]["compensator_gamma"] = current_pred_compensate_gamma[:, 0]
+            infos["viz_data"]["compensator_gamma_sqrt"] = current_pred_compensate_gamma[:, 1]
+            infos["viz_data"]["compensator_factor"] = current_pred_compensate_gamma[:, 1] / current_pred_compensate_gamma[:, 0]
             infos["viz_data"]["prediction_error"] = torch.abs(current_pred_safety_value - safety_values)
             done_env0 = terminated[0] | truncated[0]
             plot.append(viz_data=infos["viz_data"], episode_end=done_env0)

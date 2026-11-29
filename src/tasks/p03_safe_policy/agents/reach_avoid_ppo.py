@@ -27,8 +27,9 @@ class ReachAvoidPPO(Agent):
         self.actor = self.model["actor"].to(self.device)
         self.value_critic = self.model["value_critic"].to(self.device)
         self.ra_critic = self.model["ra_critic"].to(self.device)
+        self.time_compensator = self.model["time_compensator"].to(self.device)
 
-        # standardizers
+        # standardizers (compensator doesn't use the standardizer for maintaining original phsyical meaning)
         self.value_standardizer = RunningMeanStd(shape=1, device=device)
         self.ra_standardizer = RunningMeanStd(shape=1, device=device)
         
@@ -53,8 +54,9 @@ class ReachAvoidPPO(Agent):
 
         # optimizers
         self.optimizer = torch.optim.Adam(itertools.chain(self.actor.parameters(), 
-                                                            self.value_critic.parameters(),
-                                                            self.ra_critic.parameters()), lr=self.learning_rate)
+                                                          self.value_critic.parameters(),
+                                                          self.ra_critic.parameters(),
+                                                          self.time_compensator.parameters()), lr=self.learning_rate)
 
         # learning rate scheduler
         if self.learning_rate_scheduler is not None:
@@ -66,6 +68,7 @@ class ReachAvoidPPO(Agent):
         self.checkpoint_modules["value_standardizer"] = self.value_standardizer
         self.checkpoint_modules["ra_critic"] = self.ra_critic
         self.checkpoint_modules["ra_standardizer"] = self.ra_standardizer
+        self.checkpoint_modules["time_compensator"] = self.time_compensator
         self.checkpoint_modules["optimizer"] = self.optimizer
 
         # buffer interface
@@ -74,14 +77,14 @@ class ReachAvoidPPO(Agent):
                               "actions", "action_log_probs",
                               "value_preds", "rewards",
                               "g_values", "l_values", 
-                              "value_returns", "ra_returns", 
+                              "value_returns", "ra_returns", "comp_returns",
                               "value_advantages", "ra_advantages",
                               "terminated", "truncated"]
 
         self.tensors_names_for_updates = ["observations", "states", "next_states",
                                           "actions", "action_log_probs",
                                           "g_values", "l_values",
-                                          "value_returns", "ra_returns", 
+                                          "value_returns", "ra_returns", "comp_returns",
                                           "value_advantages", "ra_advantages",]
         
         self.set_running_mode("eval")
@@ -103,6 +106,7 @@ class ReachAvoidPPO(Agent):
                     rewards: torch.Tensor,
                     g_values: torch.Tensor,
                     l_values: torch.Tensor,
+                    comp_values: torch.Tensor,
                     next_observations: torch.Tensor,
                     next_states: Union[torch.Tensor | None],
                     truncated: torch.Tensor,
@@ -114,6 +118,7 @@ class ReachAvoidPPO(Agent):
         with torch.no_grad():
             value_preds, _, _ = self.value_critic(states)
             ra_preds, _, _ = self.ra_critic(states)
+            comp_preds, _, _ = self.time_compensator(next_states) # only bootstrapping
             value_preds = self.value_standardizer.destandardize(value_preds)
             ra_preds = self.ra_standardizer.destandardize(ra_preds)
 
@@ -121,12 +126,16 @@ class ReachAvoidPPO(Agent):
         if self.time_limit_bootstrap:
             buffer_rewards += self.value_discount_factor * value_preds * truncated
 
+        # complete compensator target
+        comp_returns = torch.where(comp_values < 0, comp_preds, comp_values) # -1 masking: bootstrapping
+
         self.buffer.add_samples(observations=observations,
                                 states=states,
                                 actions=actions,
                                 rewards=buffer_rewards,
                                 g_values=g_values,
                                 l_values=l_values,
+                                comp_returns=comp_returns,
                                 next_observations=next_observations,
                                 next_states=next_states,
                                 truncated=truncated,
@@ -170,6 +179,7 @@ class ReachAvoidPPO(Agent):
         cumulative_ra_policy_loss = 0
         cumulative_entropy_loss = 0
         cumulative_value_loss = 0
+        cumulative_comp_loss = 0
         cumulative_ra_loss = 0
 
         # Grad initialization
@@ -197,6 +207,7 @@ class ReachAvoidPPO(Agent):
                     sampled_l,
                     sampled_value_returns,
                     sampled_ra_returns,
+                    sampled_comp_returns,
                     sampled_value_advantages,
                     sampled_ra_advantages,
                 ) = batch
@@ -210,14 +221,16 @@ class ReachAvoidPPO(Agent):
                 if len(new_log_probs.shape) != len(sampled_action_log_probs.shape):
                     new_log_probs = new_log_probs.reshape(sampled_action_log_probs.shape)
 
+                # compensator factor loss
+                predicted_compensator_factors, _, _ = self.time_compensator(sampled_states, update_rms=not epoch)
+                comp_loss = F.mse_loss(sampled_comp_returns, predicted_compensator_factors)
+
                 # policy loss 
-                # NOTE: Temporarily it is computed only by the value critic advantages.
                 with torch.no_grad():
                     ratio = new_log_probs - sampled_action_log_probs
                     kl_divergence = ((torch.exp(ratio) - 1) - ratio).mean()
                     kl_divergences.append(kl_divergence)
                 
-                # entropy loss
                 if self.entropy_loss_scale:
                     entropy_loss = -self.entropy_loss_scale * dist_entropy
                 else:
@@ -252,6 +265,7 @@ class ReachAvoidPPO(Agent):
                 cumulative_reward_policy_loss += reward_policy_loss.item()
                 cumulative_ra_policy_loss += ra_policy_loss.item()
                 cumulative_value_loss += value_loss.item()
+                cumulative_comp_loss += comp_loss.item()
                 cumulative_ra_loss += ra_loss.item()
                 if self.entropy_loss_scale:
                     cumulative_entropy_loss += entropy_loss.item()
@@ -278,7 +292,7 @@ class ReachAvoidPPO(Agent):
 
                 # Optimization step
                 self.optimizer.zero_grad()
-                (policy_loss + entropy_loss + value_loss + ra_loss).backward()
+                (policy_loss + entropy_loss + value_loss + ra_loss + comp_loss).backward()
 
                 if self.grad_norm_clip > 0:
                     nn.utils.clip_grad_norm_(itertools.chain(self.actor.parameters(), 
@@ -300,6 +314,7 @@ class ReachAvoidPPO(Agent):
         mean_reward_policy_loss = cumulative_reward_policy_loss / (self.learning_epochs * self.mini_batches)
         mean_ra_policy_loss = cumulative_ra_policy_loss / (self.learning_epochs * self.mini_batches)
         mean_value_loss = cumulative_value_loss / (self.learning_epochs * self.mini_batches)
+        mean_comp_loss = cumulative_comp_loss / (self.learning_epochs * self.mini_batches)
         mean_ra_loss = cumulative_ra_loss / (self.learning_epochs * self.mini_batches)
         mean_entropy_loss = cumulative_entropy_loss / (self.learning_epochs * self.mini_batches)
         mean_kl_divergence = kl
@@ -311,6 +326,7 @@ class ReachAvoidPPO(Agent):
             "reward_policy_loss": mean_reward_policy_loss, 
             "ra_policy_loss": mean_ra_policy_loss, 
             "value_loss": mean_value_loss, 
+            "comp_loss": mean_comp_loss,
             "ra_loss": mean_ra_loss, 
             "entropy_loss": mean_entropy_loss,
 

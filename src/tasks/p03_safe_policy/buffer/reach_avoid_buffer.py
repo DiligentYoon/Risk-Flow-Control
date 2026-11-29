@@ -25,6 +25,7 @@ class ReachAvoidBuffer(Buffer):
         self.create_tensor("ra_advantages", 1, dtype=torch.float32)
         self.create_tensor("g_values", 1, dtype=torch.float32)
         self.create_tensor("l_values", 1, dtype=torch.float32)
+        self.create_tensor("comp_returns", 2, dtype=torch.float32) # gamma and root square gamma
 
 
     def sample(self, names:Tuple[str], mini_batch: int) -> List[List[torch.Tensor]]:
@@ -103,7 +104,6 @@ class ReachAvoidBuffer(Buffer):
 
         self.set_tensor_by_name("ra_returns", ra_returns)
         self.set_tensor_by_name("ra_advantages", ra_advantages)
-        
 
 
 

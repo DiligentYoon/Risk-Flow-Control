@@ -12,6 +12,7 @@ models:
     M: 1.0
     value_thr: -0.5
     fidelity_thr: 0.1
+    continuing_target_thr: 10
 
   model_type: "joint"
   squashed: False
@@ -43,7 +44,7 @@ agent:
   # for ra_ppo
   value_discount_factor: 0.99
   value_loss_scale: 1.0
-  ra_discount_factor: 0.999
+  ra_discount_factor: 0.99
   ra_loss_scale: 1.0
 
   # Action scaling (Env-specific)

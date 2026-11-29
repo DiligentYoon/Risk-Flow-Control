@@ -135,7 +135,8 @@ def main():
     else:
         raise RuntimeError("Replaybuffer for Off-policy algorithm is not implemented yet.")
 
-    model_factory = ReachAvoidModelFactory(buffer_cfg=cfg["buffer"],
+    model_factory = ReachAvoidModelFactory(agent_cfg=cfg["agent"],
+                                           buffer_cfg=cfg["buffer"],
                                            model_cfg=cfg["models"],
                                            device=env.device)
     buffer = model_factory.generate_buffers(env=env)
@@ -199,10 +200,12 @@ def main():
     M = cfg["models"]["ra_value"]["M"]
     target_value_thr = cfg["models"]["ra_value"]["value_thr"]
     target_fidelity_thr = cfg["models"]["ra_value"]["fidelity_thr"]
+    continuing_target_thr = cfg["models"]["ra_value"]["continuing_target_thr"]
     anchor_safety_value = pred_agent.predict(safety_states)
-    next_pred_safety_value = torch.zeros_like(anchor_safety_value, dtype=torch.float32, device=env.device)
-    g_values = torch.zeros_like(anchor_safety_value, dtype=torch.float32, device=env.device)
-    l_values = torch.zeros_like(anchor_safety_value, dtype=torch.float32, device=env.device)
+    next_pred_safety_value = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
+    g_values = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
+    l_values = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
+    comp_values = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
 
     target_reached = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
     next_target_reached = torch.zeros_like(anchor_safety_value, dtype=torch.bool, device=env.device)
@@ -251,9 +254,14 @@ def main():
             # reach-avoid value
             next_target_reached = (next_pred_safety_value < target_value_thr) & (torch.abs(next_pred_safety_value - final_safety_values) < target_fidelity_thr)
             continuous_target_reach = torch.where(target_reached & next_target_reached, continuous_target_reach + 1, 0)
-            target_reached_mask |= continuous_target_reach >= 10
+            target_reached_mask |= continuous_target_reach >= continuing_target_thr
             g_values = torch.where(terminated, M, -M) # failure set
             l_values = torch.where(target_reached_mask, -M,  M) # target set
+
+            # time compensation values
+            comp_values.fill_(-1.0)
+            comp_values.masked_fill_(target_reached_mask.reshape(-1, 1), 1.0)
+            comp_values.masked_fill_(terminated.reshape(-1, 1), 0.0)
 
             # ========================================================================================== #
             
@@ -268,6 +276,7 @@ def main():
                               rewards=rewards,
                               g_values=g_values,
                               l_values=l_values,
+                              comp_values=comp_values,
                               next_observations=next_obs,
                               next_states=final_states, # for truncation bootstrapping in Reach-Avoid PPO algorithm
                               truncated=truncated,
@@ -326,6 +335,7 @@ def main():
             tracking_data["Loss / RA Policy Loss"].append(train_info["ra_policy_loss"])
             tracking_data["Loss / Value Loss"].append(train_info["value_loss"])
             tracking_data["Loss / RA Value Loss"].append(train_info["ra_loss"])
+            tracking_data["Loss / Comp Loss"].append(train_info["comp_loss"])
 
             tracking_data["Grad / Gradient Cosine (max)"].append(train_info["max_grad_cosine"])
             tracking_data["Grad / Gradient Cosine (min)"].append(train_info["min_grad_cosine"])
@@ -393,6 +403,7 @@ def main():
             line_rollout_time = f"Rollout Time       : {t2_rollout - t1_rollout:6.3f} sec"
             line_train_time = f"Training Time      : {t2_update - t1_update:6.3f} sec"
             line_value_loss = f"Value Loss         : {train_info['value_loss']:6.3f}"
+            line_comp_loss = f"Comp Loss          : {train_info['comp_loss']:6.3f}"
             line_ra_loss = f"RA Loss            : {train_info['ra_loss']:6.3f}"   
             line_reward_policy_loss = f"Reward Policy Loss : {train_info['reward_policy_loss']:6.3f}"
             line_ra_policy_loss = f"RA Policy Loss     : {train_info['ra_policy_loss']:6.3f}"
@@ -413,6 +424,7 @@ def main():
             print(f"| {line_rollout_time:<{content_width-1}}|")
             print(f"| {line_train_time:<{content_width-1}}|")
             print(f"| {line_value_loss:<{content_width-1}}|")
+            print(f"| {line_comp_loss:<{content_width-1}}|")
             print(f"| {line_ra_loss:<{content_width-1}}|")
             print(f"| {line_reward_policy_loss:<{content_width-1}}|")
             print(f"| {line_ra_policy_loss:<{content_width-1}}|")

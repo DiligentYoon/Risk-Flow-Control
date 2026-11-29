@@ -12,6 +12,7 @@ models:
     M: 1.0
     value_thr: -0.5
     fidelity_thr: 0.1
+    continuing_target_thr: 10
 
   model_type: null
   squashed: False

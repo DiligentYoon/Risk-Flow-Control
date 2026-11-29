@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+import math
 
 from torch.distributions import Normal
 from lib.utils.Running_mean_std import RunningMeanStd
@@ -190,5 +191,35 @@ class ValueCritic(Model):
     def forward(self, inputs: torch.Tensor, deterministic: bool = False, update_rms: bool = False):
         standardized_input = self.critic_standardizer.standardize(inputs, update=update_rms)
         expected_return = self.net(standardized_input)
+
+        return expected_return, None, None
+
+
+class TimeCompensator(Model):
+    def __init__(self, num_states, device, ra_gamma=0.999):
+        super().__init__()
+
+        # Define instances 
+        self.device = device
+        self.num_states = num_states
+        self.gamma = ra_gamma
+
+        # Running mean, standard deviation standardizer
+        self.standardizer = RunningMeanStd(shape=self.num_states, device=device)
+
+        # Backbone
+        self.net = nn.Sequential(nn.Linear(self.num_states, 256),
+                                 nn.ELU(),
+                                 nn.Linear(256, 256),
+                                 nn.ELU(),
+                                 nn.Linear(256, 2)) # q_\gamma, q_{\sqrt{\gamma}}
+
+        # Initialize parameters
+        self.init_weights()
+        self.init_biases(val=0)
+
+    def forward(self, inputs: torch.Tensor, deterministic: bool = False, update_rms: bool = False):
+        standardized_input = self.standardizer.standardize(inputs, update=update_rms)
+        expected_return = torch.sigmoid(self.net(standardized_input))
 
         return expected_return, None, None
