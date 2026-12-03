@@ -34,28 +34,30 @@ class R1LocoEnvCfg(R1BaseEnvCfg):
 
     ## ==================== Reward Shaping ==================== ##
     r_track_lin_vel: float = 8.0
-    r_track_ang_vel: float = 10.0
+    r_track_ang_vel: float = 6.0
     r_track_height: float = 2.0
-    r_feet_gait: float = 10.0
+    r_feet_gait: float = 6.0
     r_flat: float = 2.0
-    
+    r_cam_z: float = 8.0
+
+    p_cam_xy: float = 0.01
     p_support_xy: float = 1.0
     p_lin_vel_z: float = 2.0
-    p_ang_vel_xy: float = 0.2
-    p_joint_torque: float = 1.0e-7
-    p_joint_torque_limit: float = 1.0e-5
-    p_joint_vel: float = 1.0e-4
-    p_joint_acc: float = 1.0e-8
+    p_ang_vel_xy: float = 2.0
+    p_joint_torque: float = 5.0e-5
+    p_joint_torque_limit: float = 5.0e-4
+    p_joint_vel: float = 1.0e-5
+    p_joint_acc: float = 1.0e-6
 
     p_limits: float = 10.0
-    p_deviation_swing: float = 0.0
+    p_deviation_swing: float = 1.0 
     p_deviation_hip: float = 2.0
-    p_deviation_arm: float = 2.0
-    p_action_rate: float = 5.0e-3
+    p_deviation_arm: float = 4.0
+    p_action_rate: float = 0.05
 
     p_termination: float = 200
     termination_height: float = 0.3
-    target_height = 0.73
+    target_height = 0.73 
 
     # ===== Gait guidance ===== #
     time_period = 0.45

@@ -78,8 +78,48 @@ class R1LocoEnv(R1BaseEnv):
         self.out_of_limits_torque = torch.zeros((self.num_envs, self._robot.num_joints), dtype=torch.float, device=self.device)
         self.joint_deviations = torch.zeros((self.num_envs, self._robot.num_joints), dtype=torch.float, device=self.device)
 
+        self.body_mass = self._robot.root_physx_view.get_masses().to(self.device).reshape(self.num_envs, -1, 1)
+        self.body_inertia_b = self._robot.root_physx_view.get_inertias().to(self.device).reshape(self.num_envs, -1, 3, 3)
+        self.total_mass = self.body_mass.sum(dim=1)
+
         debug_vis = self.num_envs <= 32
         self.set_debug_vis(debug_vis)
+
+    def _compute_centroidal_state(self):
+        data = self._robot.data
+        pos_w = data.body_com_pos_w
+        vel_w = data.body_com_lin_vel_w
+        ang_vel_w = data.body_com_ang_vel_w
+        rot_wb = matrix_from_quat(data.body_link_quat_w)
+
+        linear_momentum = self.body_mass * vel_w
+        com_w = (self.body_mass * pos_w).sum(dim=1) / self.total_mass
+        com_vel_w = linear_momentum.sum(dim=1) / self.total_mass
+
+        # Inertia about the link CoM, expressed in link axes.
+        omega_b = rot_wb.transpose(-1, -2) @ ang_vel_w.unsqueeze(-1)
+        spin_w = (rot_wb @ (self.body_inertia_b @ omega_b)).squeeze(-1)
+        r = pos_w - com_w[:, None, :]
+        orbital_w = torch.cross(r, linear_momentum, dim=-1)
+        cam_w = (spin_w + orbital_w).sum(dim=1)
+
+        # Desired CAM: current configuration, zero joint velocity,
+        # commanded base yaw velocity (base-frame z axis).
+        omega_des_b = torch.zeros_like(self.root_ang_vel_b)
+        omega_des_b[:, 2] = self.commands.command_b[:, 2]
+        omega_des_w = quat_apply(data.root_quat_w, omega_des_b)
+
+        omega_des_link = rot_wb.transpose(-1, -2) @ omega_des_w[:, None, :, None]
+        spin_des_w = (rot_wb @ (self.body_inertia_b @ omega_des_link)).squeeze(-1)
+        vel_des_w = torch.cross(omega_des_w[:, None, :].expand_as(r), r, dim=-1)
+        orbital_des_w = torch.cross(r, self.body_mass * vel_des_w, dim=-1)
+        cam_des_w = (spin_des_w + orbital_des_w).sum(dim=1)
+
+        return com_w, com_vel_w, cam_w, cam_des_w
+
+    def _pre_physics_step(self, actions):
+        super()._pre_physics_step(actions)
+        _, _, self.prev_cam_w, _ = self._compute_centroidal_state()
 
     def _set_debug_vis_impl(self, debug_vis: bool):
         if debug_vis:
@@ -223,7 +263,7 @@ class R1LocoEnv(R1BaseEnv):
 
         joint_deviation_penalty_hip_xz = -torch.sum(torch.abs(self.joint_deviations[:, self.hip_xz_joint_ids]), dim=-1)
         joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1)
-        joint_deviation_penalty_swing = -torch.sum(torch.abs(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.norm(self.root_ang_vel_b, dim=1) / 0.5)
+        joint_deviation_swing_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.25)
 
         ang_vel_xy_penalty = -torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1)
         lin_vel_z_penalty = -torch.abs(self.root_lin_vel_w[:, 2])
@@ -250,6 +290,16 @@ class R1LocoEnv(R1BaseEnv):
         else:
             action_rate_penalty_arm = -torch.sum(torch.square(self.actions[:, self.total_arm_joint_ids] - self.prev_actions[:, self.total_arm_joint_ids]), dim=1)
 
+        # CAM rate over the current policy step, projected onto the pre-step heading.
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        cam_rate_w = (cam_w - self.prev_cam_w) / self.step_dt
+        cam_b = quat_apply_inverse(self.root_rot_w, cam_w)
+        cam_rate_b = quat_apply_inverse(self.root_rot_w, cam_rate_w)
+
+        cam_xy_penalty = -torch.sum(cam_b[:, :2] * cam_rate_b[:, :2], dim=1).clamp_min(0.0)
+        cam_z_error = (cam_des_w[:, 2] - cam_w[:, 2]) / (1.0 + cam_des_w[:, 2].abs())
+        cam_z_reward = torch.exp(-torch.square(cam_z_error / 0.5) / 0.25)
+
         common_rewards = (
             self.cfg.r_flat * flat_rewards
             + self.cfg.r_track_ang_vel * ang_vel_rewards
@@ -261,13 +311,15 @@ class R1LocoEnv(R1BaseEnv):
 
         arm_specific_rewards = (
             self.cfg.p_deviation_arm * joint_deviation_penalty_arm
-            + self.cfg.p_deviation_swing * joint_deviation_penalty_swing
+            + self.cfg.p_deviation_swing * joint_deviation_swing_penalty_arm
             + self.cfg.p_limits * joint_limit_penalty_arm
             + self.cfg.p_joint_torque_limit * joint_torque_limit_penalty_arm
             + self.cfg.p_joint_torque * joint_torque_penalty_arm
             + self.cfg.p_joint_vel * joint_vel_penalty_arm
             + self.cfg.p_joint_acc * joint_acc_penalty_arm
             + self.cfg.p_action_rate * action_rate_penalty_arm
+            + self.cfg.p_cam_xy * cam_xy_penalty
+            + self.cfg.r_cam_z * cam_z_reward
         )
 
         leg_specific_rewards = (
@@ -296,11 +348,13 @@ class R1LocoEnv(R1BaseEnv):
             "Task Reward / Common_Angular_Velocity": ang_vel_rewards,
             "Task Reward / Common_Flat": flat_rewards,
             "Task Reward / Leg_Gait": gait_reward,
+            "Task Reward / Arm_CAM_Z": cam_z_reward,
             "Task Reward / Leg_Linear_Velocity": lin_vel_rewards,
+            "Task Penalty / Arm_CAM_XY": cam_xy_penalty,
             "Task Penalty / Common_Ang_Vel_XY": ang_vel_xy_penalty,
             "Task Penalty / Common_Lin_Vel_Z": lin_vel_z_penalty,
             "Task Penalty / Arm_Deviation": joint_deviation_penalty_arm,
-            "Task Penalty / Arm_Swing_Deviation": joint_deviation_penalty_swing,
+            "Task Penalty / Arm_Swing_Deviation": joint_deviation_swing_penalty_arm,
             "Task Penalty / Arm_Joint_Limit": joint_limit_penalty_arm,
             "Task Penalty / Arm_Torque_Limit": joint_torque_limit_penalty_arm,
             "Task Penalty / Arm_Torque": joint_torque_penalty_arm,
