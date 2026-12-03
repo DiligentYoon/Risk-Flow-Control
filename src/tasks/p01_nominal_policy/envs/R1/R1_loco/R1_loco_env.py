@@ -85,38 +85,6 @@ class R1LocoEnv(R1BaseEnv):
         debug_vis = self.num_envs <= 32
         self.set_debug_vis(debug_vis)
 
-    def _compute_centroidal_state(self):
-        data = self._robot.data
-        pos_w = data.body_com_pos_w
-        vel_w = data.body_com_lin_vel_w
-        ang_vel_w = data.body_com_ang_vel_w
-        rot_wb = matrix_from_quat(data.body_link_quat_w)
-
-        linear_momentum = self.body_mass * vel_w
-        com_w = (self.body_mass * pos_w).sum(dim=1) / self.total_mass
-        com_vel_w = linear_momentum.sum(dim=1) / self.total_mass
-
-        # Inertia about the link CoM, expressed in link axes.
-        omega_b = rot_wb.transpose(-1, -2) @ ang_vel_w.unsqueeze(-1)
-        spin_w = (rot_wb @ (self.body_inertia_b @ omega_b)).squeeze(-1)
-        r = pos_w - com_w[:, None, :]
-        orbital_w = torch.cross(r, linear_momentum, dim=-1)
-        cam_w = (spin_w + orbital_w).sum(dim=1)
-
-        # Desired CAM: current configuration, zero joint velocity,
-        # commanded base yaw velocity (base-frame z axis).
-        omega_des_b = torch.zeros_like(self.root_ang_vel_b)
-        omega_des_b[:, 2] = self.commands.command_b[:, 2]
-        omega_des_w = quat_apply(data.root_quat_w, omega_des_b)
-
-        omega_des_link = rot_wb.transpose(-1, -2) @ omega_des_w[:, None, :, None]
-        spin_des_w = (rot_wb @ (self.body_inertia_b @ omega_des_link)).squeeze(-1)
-        vel_des_w = torch.cross(omega_des_w[:, None, :].expand_as(r), r, dim=-1)
-        orbital_des_w = torch.cross(r, self.body_mass * vel_des_w, dim=-1)
-        cam_des_w = (spin_des_w + orbital_des_w).sum(dim=1)
-
-        return com_w, com_vel_w, cam_w, cam_des_w
-
     def _pre_physics_step(self, actions):
         super()._pre_physics_step(actions)
         _, _, self.prev_cam_w, _ = self._compute_centroidal_state()
@@ -508,6 +476,38 @@ class R1LocoEnv(R1BaseEnv):
         extras["viz_data"]["right_wrist_roll_joint_torque (Nm)"] = self._robot.data.applied_torque[:, self._robot.find_joints("right_wrist_roll_joint")[0]]
 
         return extras
+
+    def _compute_centroidal_state(self):
+        data = self._robot.data
+        pos_w = data.body_com_pos_w
+        vel_w = data.body_com_lin_vel_w
+        ang_vel_w = data.body_com_ang_vel_w
+        rot_wb = matrix_from_quat(data.body_link_quat_w)
+
+        linear_momentum = self.body_mass * vel_w
+        com_w = (self.body_mass * pos_w).sum(dim=1) / self.total_mass
+        com_vel_w = linear_momentum.sum(dim=1) / self.total_mass
+
+        # Inertia about the link CoM, expressed in link axes.
+        omega_b = rot_wb.transpose(-1, -2) @ ang_vel_w.unsqueeze(-1)
+        spin_w = (rot_wb @ (self.body_inertia_b @ omega_b)).squeeze(-1)
+        r = pos_w - com_w[:, None, :]
+        orbital_w = torch.cross(r, linear_momentum, dim=-1)
+        cam_w = (spin_w + orbital_w).sum(dim=1)
+
+        # Desired CAM: current configuration, zero joint velocity,
+        # commanded base yaw velocity (base-frame z axis).
+        omega_des_b = torch.zeros_like(self.root_ang_vel_b)
+        omega_des_b[:, 2] = self.commands.command_b[:, 2]
+        omega_des_w = quat_apply(data.root_quat_w, omega_des_b)
+
+        omega_des_link = rot_wb.transpose(-1, -2) @ omega_des_w[:, None, :, None]
+        spin_des_w = (rot_wb @ (self.body_inertia_b @ omega_des_link)).squeeze(-1)
+        vel_des_w = torch.cross(omega_des_w[:, None, :].expand_as(r), r, dim=-1)
+        orbital_des_w = torch.cross(r, self.body_mass * vel_des_w, dim=-1)
+        cam_des_w = (spin_des_w + orbital_des_w).sum(dim=1)
+
+        return com_w, com_vel_w, cam_w, cam_des_w
 
 
 @torch.jit.script
