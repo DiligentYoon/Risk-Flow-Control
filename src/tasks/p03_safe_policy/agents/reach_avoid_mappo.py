@@ -62,6 +62,8 @@ class ReachAvoidMAPPO(MultiAgent):
         self.time_limit_bootstrap  = self.cfg["time_limit_bootstrap"]
         self.value_loss_scale = self.cfg["value_loss_scale"]
         # hyperparameters (reach-avoid critic)
+        self.compensator_use = self.cfg["compensator_use"]
+        self.normalize_compensator = self.cfg["normalize_compensator"]
         self.ra_discount_factor = self.cfg["ra_discount_factor"]
         self.ra_loss_scale = self.cfg["ra_loss_scale"]
 
@@ -223,6 +225,20 @@ class ReachAvoidMAPPO(MultiAgent):
                 next_ra_preds, _, _ = self.ra_critics[uid](next_states_flat)
                 next_ra_preds = self.ra_standardizers[uid].destandardize(next_ra_preds)
                 next_ra_preds = next_ra_preds.reshape(self.buffer[uid].buffer_size, -1, 1)
+
+                # Time compensator factor
+                if self.compensator_use:
+                    states = self.buffer[uid].get_tensor_by_name("states")
+                    states_flat = states.reshape(-1, states.shape[-1])
+                    comp_preds, _, _ = self.time_compensators[uid](states_flat)
+                    q_gamma = comp_preds[:, 0:1]
+                    q_sqrt_gamma = comp_preds[:, 1:2]
+                    comp_factors = ((q_sqrt_gamma / (q_gamma + 1e-6)).square()).clamp_max(3.0)
+
+                    if self.normalize_compensator:
+                        comp_factors = comp_factors / (comp_factors.mean() + 1e-6)
+
+                    comp_factors = comp_factors.reshape(self.buffer[uid].buffer_size, -1, 1)
             
             # GAE Calculation
             self.buffer[uid].compute_value_gae(last_values, self.discount_factor, self.gae_lambda)
@@ -234,11 +250,16 @@ class ReachAvoidMAPPO(MultiAgent):
 
             # GAE calculation (ra critic)
             self.buffer[uid].compute_ra_gae(next_ra_preds, self.ra_discount_factor, self.gae_lambda)
-            # standardization
+            # Standardization
             ra_preds = self.ra_standardizers[uid].standardize(self.buffer[uid].get_tensor_by_name("ra_preds").reshape(-1, 1), update=True)
             ra_returns = self.ra_standardizers[uid].standardize(self.buffer[uid].get_tensor_by_name("ra_returns").reshape(-1, 1), update=True)
             self.buffer[uid].set_tensor_by_name("ra_preds", ra_preds.reshape(self.buffer[uid].buffer_size, -1, 1))
             self.buffer[uid].set_tensor_by_name("ra_returns", ra_returns.reshape(self.buffer[uid].buffer_size, -1, 1))
+
+            # Time compensator
+            if self.compensator_use:
+                ra_advantages = self.buffer[uid].get_tensor_by_name("ra_advantages")
+                self.buffer[uid].set_tensor_by_name("ra_advantages", comp_factors * ra_advantages)
             
             # Parameter Update
             kl_divergences = []

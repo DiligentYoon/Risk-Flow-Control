@@ -46,6 +46,9 @@ class R1LocoEnv(R1BaseEnv):
         self.contact_time = torch.zeros((self.num_envs, 2), dtype=torch.float, device=self.device)
         self.in_contact = torch.zeros((self.num_envs, 2), dtype=torch.bool, device=self.device)
         self.foot_rot_w = torch.zeros((self.num_envs, 2, 4), dtype=torch.float, device=self.device)
+        self.prev_cam_w = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
+        self.cam_w = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
+        self.cam_des_w = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
 
         self.phase = torch.zeros(self.num_envs, device=self.device)
         self.phase_count = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
@@ -84,10 +87,6 @@ class R1LocoEnv(R1BaseEnv):
 
         debug_vis = self.num_envs <= 32
         self.set_debug_vis(debug_vis)
-
-    def _pre_physics_step(self, actions):
-        super()._pre_physics_step(actions)
-        _, _, self.prev_cam_w, _ = self._compute_centroidal_state()
 
     def _set_debug_vis_impl(self, debug_vis: bool):
         if debug_vis:
@@ -140,6 +139,12 @@ class R1LocoEnv(R1BaseEnv):
         self.cfg.commands.step_dt = self.step_dt
 
     def _get_observations(self) -> dict[str, torch.Tensor]:
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        cam_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_w)
+        cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
+        cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
+        cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
+        
         if self.cfg.num_agents > 1:
             observations = {
                 "arm": torch.cat([
@@ -147,9 +152,11 @@ class R1LocoEnv(R1BaseEnv):
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     self.commands.command_b,
+                    cam_mixed,
+                    cam_des_mixed,
                     self.phase_sin.unsqueeze(-1),
                     self.phase_cos.unsqueeze(-1),
-                    self._robot.data.joint_pos[:, self.total_arm_joint_ids],
+                    self._robot.data.joint_pos[:, self.total_arm_joint_ids] - self._robot.data.default_joint_pos[:, self.total_arm_joint_ids],
                     self._robot.data.joint_vel[:, self.total_arm_joint_ids],
                     self.prev_actions["arm"],
                 ], dim=-1),
@@ -158,9 +165,10 @@ class R1LocoEnv(R1BaseEnv):
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     self.commands.command_b,
+                    cam_mixed,
                     self.phase_sin.unsqueeze(-1),
                     self.phase_cos.unsqueeze(-1),
-                    self._robot.data.joint_pos[:, self.total_leg_joint_ids],
+                    self._robot.data.joint_pos[:, self.total_leg_joint_ids] - self._robot.data.default_joint_pos[:, self.total_leg_joint_ids],
                     self._robot.data.joint_vel[:, self.total_leg_joint_ids],
                     self.prev_actions["leg"],
                 ], dim=-1),
@@ -171,9 +179,11 @@ class R1LocoEnv(R1BaseEnv):
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
                 self.commands.command_b,
+                cam_mixed,
+                cam_des_mixed,
                 self.phase_sin.unsqueeze(-1),
                 self.phase_cos.unsqueeze(-1),
-                self._robot.data.joint_pos,
+                self._robot.data.joint_pos - self._robot.data.default_joint_pos,
                 self._robot.data.joint_vel,
                 self.prev_actions,
             ], dim=-1)
@@ -181,6 +191,12 @@ class R1LocoEnv(R1BaseEnv):
         return observations
 
     def _get_states(self) -> dict[str, torch.Tensor]:
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        cam_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_w)
+        cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
+        cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
+        cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
+
         if self.cfg.num_agents > 1:
             total_joint_ids = self.total_leg_joint_ids + self.total_arm_joint_ids
 
@@ -190,9 +206,11 @@ class R1LocoEnv(R1BaseEnv):
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
                 self.commands.command_b,
+                cam_mixed,
+                cam_des_mixed,
                 self.phase_sin.unsqueeze(-1),
                 self.phase_cos.unsqueeze(-1),
-                self._robot.data.joint_pos[:, total_joint_ids],
+                self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
                 self._robot.data.joint_vel[:, total_joint_ids],
                 self.prev_actions["leg"],
                 self.prev_actions["arm"],
@@ -231,7 +249,7 @@ class R1LocoEnv(R1BaseEnv):
 
         joint_deviation_penalty_hip_xz = -torch.sum(torch.abs(self.joint_deviations[:, self.hip_xz_joint_ids]), dim=-1)
         joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1)
-        joint_deviation_swing_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.25)
+        joint_deviation_swing_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.5)
 
         ang_vel_xy_penalty = -torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1)
         lin_vel_z_penalty = -torch.abs(self.root_lin_vel_w[:, 2])
@@ -259,13 +277,12 @@ class R1LocoEnv(R1BaseEnv):
             action_rate_penalty_arm = -torch.sum(torch.square(self.actions[:, self.total_arm_joint_ids] - self.prev_actions[:, self.total_arm_joint_ids]), dim=1)
 
         # CAM rate over the current policy step, projected onto the pre-step heading.
-        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
-        cam_rate_w = (cam_w - self.prev_cam_w) / self.step_dt
-        cam_b = quat_apply_inverse(self.root_rot_w, cam_w)
+        cam_rate_w = (self.cam_w - self.prev_cam_w) / self.step_dt
+        cam_b = quat_apply_inverse(self.root_rot_w, self.cam_w)
         cam_rate_b = quat_apply_inverse(self.root_rot_w, cam_rate_w)
 
         cam_xy_penalty = -torch.sum(cam_b[:, :2] * cam_rate_b[:, :2], dim=1).clamp_min(0.0)
-        cam_z_error = (cam_des_w[:, 2] - cam_w[:, 2]) / (1.0 + cam_des_w[:, 2].abs())
+        cam_z_error = (self.cam_des_w[:, 2] - self.cam_w[:, 2]) / (1.0 + self.cam_des_w[:, 2].abs())
         cam_z_reward = torch.exp(-torch.square(cam_z_error / 0.5) / 0.25)
 
         common_rewards = (
@@ -311,6 +328,7 @@ class R1LocoEnv(R1BaseEnv):
         else:
             rewards = common_rewards + arm_specific_rewards + leg_specific_rewards
             self.prev_actions = self.actions.clone()
+        self.prev_cam_w = self.cam_w.clone()
 
         self.extras["reward"] = {
             "Task Reward / Common_Angular_Velocity": ang_vel_rewards,
@@ -375,6 +393,7 @@ class R1LocoEnv(R1BaseEnv):
             self.prev_actions["arm"][env_ids] = 0.0
         else:
             self.prev_actions[env_ids] = 0.0
+        self.prev_cam_w[env_ids] = 0.0
 
         self.commands.reset(env_ids)
         self._compute_intermediate_values(env_ids)
@@ -398,6 +417,10 @@ class R1LocoEnv(R1BaseEnv):
 
         self.command_inputs_b[i] = self.commands.command_b[i]
         self.command_heading[i] = self.commands.heading[i]
+
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        self.cam_w[i] = cam_w[i]
+        self.cam_des_w[i] = cam_des_w[i]
 
         self.contact_time[i] = self.contact_sensors.data.current_contact_time[i][:, self.ankle_contact_roll_link_ids]
         self.in_contact[i] = self.contact_time[i] > 0.0

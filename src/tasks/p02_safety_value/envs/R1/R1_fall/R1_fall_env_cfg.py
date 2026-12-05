@@ -25,8 +25,8 @@ class R1FallEnvCfg(R1BaseEnvCfg):
     ## ========== Multi Agent Setting =========== ##
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 12, "leg": 12}
-    observation_space = {"arm": 50, "leg": 50}
-    state_space = {"arm": 87, "leg": 87}
+    observation_space = {"arm": 56, "leg": 53}
+    state_space = {"arm": 93, "leg": 93}
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
@@ -63,7 +63,7 @@ class R1FallEnvCfg(R1BaseEnvCfg):
         heading_command=False,
         heading_control_stiffness=0.0,
         ranges=UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=(0.0, 2.0),
+            lin_vel_x=(0.0, 1.0),
             lin_vel_y=(0.0, 0.0),
             ang_vel_z=(-1.0, 1.0),
         ),

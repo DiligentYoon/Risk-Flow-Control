@@ -22,8 +22,8 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
     ## ========== Multi Agent Setting =========== ##
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 12, "leg": 12}
-    observation_space = {"arm": 45, "leg": 45}
-    state_space = {"arm": 82, "leg": 82}
+    observation_space = {"arm": 51, "leg": 48}
+    state_space = {"arm": 88, "leg": 88}
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
@@ -41,29 +41,27 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
     # === safety value config === #
     safety_state_space = 57
 
-    success_value = -0.1
     termination_height  = 0.3
     phi_max = 3.14/4
     
     # ==== Reward ===== #
-    r_success: float = 200
-    r_delta_safety: float = 5.0
+    r_delta_safety: float = 10.0
     
     p_pred_error: float = 10.0
-    p_lin_vel: float = 0.1
-    p_ang_vel_xy: float = 0.2
+    p_lin_vel: float = 1.0
+    p_ang_vel_xy: float = 1.0
     
     p_deviation_swing: float = 0.0
     p_deviation_hip: float = 1.0
     p_deviation_arm: float = 0.1
-    p_action_rate: float = 5.0e-2
+    p_action_rate: float = 0.05
     p_limits: float = 10.0
     
-    p_joint_torque: float = 1.0e-6
-    p_joint_torque_limit: float = 1.0e-4
+    p_joint_torque: float = 5.0e-6
+    p_joint_torque_limit: float = 5.0e-4
     p_joint_vel: float = 1.0e-5
     p_joint_acc: float = 1.0e-7
-    p_fail: float = 500
+    p_fail: float = 200
 
 
     ## ============== Self collision =============== ##

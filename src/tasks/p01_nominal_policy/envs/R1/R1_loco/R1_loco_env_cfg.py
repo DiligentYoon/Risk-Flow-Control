@@ -20,8 +20,8 @@ class R1LocoEnvCfg(R1BaseEnvCfg):
     ## ========== Multi Agent Setting =========== ##
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 12, "leg": 12}
-    observation_space = {"arm": 50, "leg": 50}
-    state_space = {"arm": 87, "leg": 87}
+    observation_space = {"arm": 56, "leg": 53}
+    state_space = {"arm": 93, "leg": 93}
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
@@ -38,7 +38,7 @@ class R1LocoEnvCfg(R1BaseEnvCfg):
     r_track_height: float = 2.0
     r_feet_gait: float = 6.0
     r_flat: float = 2.0
-    r_cam_z: float = 8.0
+    r_cam_z: float = 6.0
 
     p_cam_xy: float = 0.01
     p_support_xy: float = 1.0
@@ -50,7 +50,7 @@ class R1LocoEnvCfg(R1BaseEnvCfg):
     p_joint_acc: float = 1.0e-6
 
     p_limits: float = 10.0
-    p_deviation_swing: float = 1.0 
+    p_deviation_swing: float = 1.0
     p_deviation_hip: float = 2.0
     p_deviation_arm: float = 4.0
     p_action_rate: float = 0.05
@@ -73,13 +73,13 @@ class R1LocoEnvCfg(R1BaseEnvCfg):
     # Commander
     commands: UniformVelocityCommandCfg = UniformVelocityCommandCfg(
         asset_name="robot",
-        resampling_time_range=(4.0, 5.0),
+        resampling_time_range=(3.0, 4.0),
         prob_standing_envs=0.0,
         prob_heading_envs=0.0,
         heading_command=False,
         heading_control_stiffness=0.0,
         ranges=UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=(0.0, 2.0),
+            lin_vel_x=(0.0, 1.0),
             lin_vel_y=(0.0, 0.0),
             ang_vel_z=(-1.0, 1.0),
         ),

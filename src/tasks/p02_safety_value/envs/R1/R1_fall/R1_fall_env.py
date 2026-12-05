@@ -6,7 +6,7 @@ import copy
 import isaaclab.sim as sim_utils
 from isaaclab.terrains import TerrainImporter
 from isaaclab.markers import VisualizationMarkers
-from isaaclab.utils.math import euler_xyz_from_quat, quat_apply
+from isaaclab.utils.math import quat_apply_inverse, euler_xyz_from_quat, quat_apply, matrix_from_quat
 
 from lib.domain_randomizer.commander import UniformNonHolonomicCommand
 
@@ -40,6 +40,8 @@ class R1FallEnv(R1BaseEnv):
         self.joint_pos = torch.zeros((self.num_envs, self._robot.num_joints), dtype=torch.float, device=self.device)
         self.joint_vel = torch.zeros((self.num_envs, self._robot.num_joints), dtype=torch.float, device=self.device)
         self.foot_rot_w = torch.zeros((self.num_envs, 2, 4), dtype=torch.float, device=self.device)
+        self.cam_w = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
+        self.cam_des_w = torch.zeros((self.num_envs, 3), dtype=torch.float, device=self.device)
 
         self.phase = torch.zeros(self.num_envs, device=self.device)
         self.phase_count = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
@@ -57,6 +59,10 @@ class R1FallEnv(R1BaseEnv):
 
         self.foot_on_swing = torch.zeros(self.num_envs, 2, dtype=torch.bool, device=self.device)
         self.support_foot_rot = torch.zeros(self.num_envs, 4, dtype=torch.float, device=self.device)
+
+        self.body_mass = self._robot.root_physx_view.get_masses().to(self.device).reshape(self.num_envs, -1, 1)
+        self.body_inertia_b = self._robot.root_physx_view.get_inertias().to(self.device).reshape(self.num_envs, -1, 3, 3)
+        self.total_mass = self.body_mass.sum(dim=1)
 
         if self.cfg.num_agents > 1:
             self.prev_actions = {
@@ -132,6 +138,12 @@ class R1FallEnv(R1BaseEnv):
         self.cfg.commands.step_dt = self.step_dt
 
     def _get_observations(self) -> dict[str, torch.Tensor]:
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        cam_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_w)
+        cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
+        cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
+        cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
+        
         if self.cfg.num_agents > 1:
             observations = {
                 "arm": torch.cat([
@@ -139,9 +151,11 @@ class R1FallEnv(R1BaseEnv):
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     self.commands.command_b,
+                    cam_mixed,
+                    cam_des_mixed,
                     self.phase_sin.unsqueeze(-1),
                     self.phase_cos.unsqueeze(-1),
-                    self._robot.data.joint_pos[:, self.total_arm_joint_ids],
+                    self._robot.data.joint_pos[:, self.total_arm_joint_ids] - self._robot.data.default_joint_pos[:, self.total_arm_joint_ids],
                     self._robot.data.joint_vel[:, self.total_arm_joint_ids],
                     self.prev_actions["arm"],
                 ], dim=-1),
@@ -150,9 +164,10 @@ class R1FallEnv(R1BaseEnv):
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     self.commands.command_b,
+                    cam_mixed,
                     self.phase_sin.unsqueeze(-1),
                     self.phase_cos.unsqueeze(-1),
-                    self._robot.data.joint_pos[:, self.total_leg_joint_ids],
+                    self._robot.data.joint_pos[:, self.total_leg_joint_ids] - self._robot.data.default_joint_pos[:, self.total_leg_joint_ids],
                     self._robot.data.joint_vel[:, self.total_leg_joint_ids],
                     self.prev_actions["leg"],
                 ], dim=-1),
@@ -163,9 +178,11 @@ class R1FallEnv(R1BaseEnv):
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
                 self.commands.command_b,
+                cam_mixed,
+                cam_des_mixed,
                 self.phase_sin.unsqueeze(-1),
                 self.phase_cos.unsqueeze(-1),
-                self._robot.data.joint_pos,
+                self._robot.data.joint_pos - self._robot.data.default_joint_pos,
                 self._robot.data.joint_vel,
                 self.prev_actions,
             ], dim=-1)
@@ -173,6 +190,12 @@ class R1FallEnv(R1BaseEnv):
         return observations
 
     def _get_states(self) -> dict[str, torch.Tensor]:
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        cam_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_w)
+        cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
+        cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
+        cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
+
         if self.cfg.num_agents > 1:
             total_joint_ids = self.total_leg_joint_ids + self.total_arm_joint_ids
 
@@ -182,9 +205,11 @@ class R1FallEnv(R1BaseEnv):
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
                 self.commands.command_b,
+                cam_mixed,
+                cam_des_mixed,
                 self.phase_sin.unsqueeze(-1),
                 self.phase_cos.unsqueeze(-1),
-                self._robot.data.joint_pos[:, total_joint_ids],
+                self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
                 self._robot.data.joint_vel[:, total_joint_ids],
                 self.prev_actions["leg"],
                 self.prev_actions["arm"],
@@ -289,6 +314,10 @@ class R1FallEnv(R1BaseEnv):
         self.root_heading[i] = torch.atan2(forward_root_w[:, 1], forward_root_w[:, 0]).unsqueeze(-1)
         self.projected_gravity[i] = self._robot.data.projected_gravity_b[i]
 
+        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
+        self.cam_w[i] = cam_w[i]
+        self.cam_des_w[i] = cam_des_w[i]
+
         self.joint_pos[i] = self._robot.data.joint_pos[i]
         self.joint_vel[i] = self._robot.data.joint_vel[i]
 
@@ -330,6 +359,38 @@ class R1FallEnv(R1BaseEnv):
 
     def _update_viz_data(self):
         return self.extras
+
+    def _compute_centroidal_state(self):
+        data = self._robot.data
+        pos_w = data.body_com_pos_w
+        vel_w = data.body_com_lin_vel_w
+        ang_vel_w = data.body_com_ang_vel_w
+        rot_wb = matrix_from_quat(data.body_link_quat_w)
+
+        linear_momentum = self.body_mass * vel_w
+        com_w = (self.body_mass * pos_w).sum(dim=1) / self.total_mass
+        com_vel_w = linear_momentum.sum(dim=1) / self.total_mass
+
+        # Inertia about the link CoM, expressed in link axes.
+        omega_b = rot_wb.transpose(-1, -2) @ ang_vel_w.unsqueeze(-1)
+        spin_w = (rot_wb @ (self.body_inertia_b @ omega_b)).squeeze(-1)
+        r = pos_w - com_w[:, None, :]
+        orbital_w = torch.cross(r, linear_momentum, dim=-1)
+        cam_w = (spin_w + orbital_w).sum(dim=1)
+
+        # Desired CAM: current configuration, zero joint velocity,
+        # commanded base yaw velocity (base-frame z axis).
+        omega_des_b = torch.zeros_like(self.root_ang_vel_b)
+        omega_des_b[:, 2] = self.commands.command_b[:, 2]
+        omega_des_w = quat_apply(data.root_quat_w, omega_des_b)
+
+        omega_des_link = rot_wb.transpose(-1, -2) @ omega_des_w[:, None, :, None]
+        spin_des_w = (rot_wb @ (self.body_inertia_b @ omega_des_link)).squeeze(-1)
+        vel_des_w = torch.cross(omega_des_w[:, None, :].expand_as(r), r, dim=-1)
+        orbital_des_w = torch.cross(r, self.body_mass * vel_des_w, dim=-1)
+        cam_des_w = (spin_des_w + orbital_des_w).sum(dim=1)
+
+        return com_w, com_vel_w, cam_w, cam_des_w
 
 @torch.jit.script
 def smooth_sqr_wave(phase):
