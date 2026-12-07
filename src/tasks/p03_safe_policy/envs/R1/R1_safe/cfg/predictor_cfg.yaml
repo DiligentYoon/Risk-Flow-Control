@@ -15,10 +15,3 @@ agent:
   learning_starts: 1024
   grad_norm_clip: 1.0
   tau: 0.05
-
-# Initial-condition dataset collection
-collection:
-  capacity: 56000
-  max_timestep: 64000
-  persistent_risk_steps: 10
-  risk_threshold: 0.0

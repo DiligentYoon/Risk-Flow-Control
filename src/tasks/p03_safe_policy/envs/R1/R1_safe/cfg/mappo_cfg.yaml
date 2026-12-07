@@ -14,7 +14,7 @@ models:
     fidelity_thr: 0.1
     continuing_target_thr: 10
 
-  model_type: null
+  model_type: "mlp"
   squashed: False
 
 buffer:
@@ -34,7 +34,7 @@ agent:
   grad_norm_clip: 1.0
   ratio_clip: 0.2
   value_clip: 0.2
-  entropy_loss_scale: 0.0
+  entropy_loss_scale: 0.01
   value_loss_scale: 1.0
   kl_threshold: 0.01
   time_limit_bootstrap: True
@@ -44,11 +44,15 @@ agent:
   # for ra_ppo
   value_discount_factor: 0.99
   value_loss_scale: 1.0
+  compensator_use: False
+  normalize_compensator: False
   ra_discount_factor: 0.999
   ra_loss_scale: 1.0
 
   # Action scaling (Env-specific)
-  action_scale_factor: null
+  action_scale_factor:
+    arm: null
+    leg: null
 
   # logging and checkpoint
   experiment:

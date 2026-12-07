@@ -7,7 +7,7 @@ from lib.model.model import Model
 from lib.env.env import Env
 
 from tasks.p03_safe_policy.buffer.reach_avoid_buffer import ReachAvoidBuffer
-from tasks.p03_safe_policy.models.reach_avoid_model import ReachAvoidCritic, ReachAvoidActor, ValueCritic, TimeCompensator
+from tasks.p03_safe_policy.models.reach_avoid_model import ReachAvoidSharedActor, ReachAvoidCritic, ReachAvoidActor, ValueCritic, TimeCompensator
 
 class ReachAvoidModelFactory:
     def __init__(self,
@@ -77,28 +77,31 @@ class ReachAvoidModelFactory:
     def generate_models(self) -> dict[str, Model]:
         if self.model_cfg["multi_agent"]:
             models = {}
-            for uid in self.possible_agents:
-                actor = ReachAvoidActor(num_observations=self.observation_size[uid],
-                                        num_actions=self.action_size[uid],
-                                        min_log_std=self.model_cfg["policy"]["min_log_std"],
-                                        max_log_std=self.model_cfg["policy"]["max_log_std"],
-                                        squash=self.model_cfg["squashed"],
-                                        device=self.device)
-                value_critic = ValueCritic(num_states=self.state_size[uid],
-                                           device=self.device)
-                ra_critic = ReachAvoidCritic(num_states=self.state_size[uid],
-                                             device=self.device,
-                                             M=self.model_cfg["ra_value"]["M"])
-                time_compensator = TimeCompensator(num_states=self.state_size[uid],
-                                                   device=self.device,
-                                                   ra_gamma=self.agent_cfg["ra_discount_factor"])
+            if self.model_cfg["model_type"] == "shared":
+                pass
+            else:
+                for uid in self.possible_agents:
+                    actor = ReachAvoidActor(num_observations=self.observation_size[uid],
+                                            num_actions=self.action_size[uid],
+                                            min_log_std=self.model_cfg["policy"]["min_log_std"],
+                                            max_log_std=self.model_cfg["policy"]["max_log_std"],
+                                            squash=self.model_cfg["squashed"],
+                                            device=self.device)
+                    value_critic = ValueCritic(num_states=self.state_size[uid],
+                                            device=self.device)
+                    ra_critic = ReachAvoidCritic(num_states=self.state_size[uid],
+                                                device=self.device,
+                                                M=self.model_cfg["ra_value"]["M"])
+                    time_compensator = TimeCompensator(num_states=self.state_size[uid],
+                                                    device=self.device,
+                                                    ra_gamma=self.agent_cfg["ra_discount_factor"])
 
-                models[uid] = {
-                                'actor': actor,
-                                'value_critic': value_critic,
-                                'ra_critic': ra_critic,
-                                'time_compensator': time_compensator,
-                              }
+                    models[uid] = {
+                                    'actor': actor,
+                                    'value_critic': value_critic,
+                                    'ra_critic': ra_critic,
+                                    'time_compensator': time_compensator,
+                                }
         else:
             actor = ReachAvoidActor(num_observations=self.observation_size,
                                     num_actions=self.action_size,

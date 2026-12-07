@@ -14,7 +14,7 @@ models:
     fidelity_thr: 0.1
     continuing_target_thr: 10
 
-  model_type: "joint"
+  model_type: null
   squashed: False
 
 buffer:
@@ -34,7 +34,7 @@ agent:
   grad_norm_clip: 1.0
   ratio_clip: 0.2
   value_clip: 0.2
-  entropy_loss_scale: 0.01
+  entropy_loss_scale: 0.0
   value_loss_scale: 1.0
   kl_threshold: 0.01
   time_limit_bootstrap: True
@@ -50,9 +50,7 @@ agent:
   ra_loss_scale: 1.0
 
   # Action scaling (Env-specific)
-  action_scale_factor:
-    arm: null
-    leg: null
+  action_scale_factor: null
 
   # logging and checkpoint
   experiment:

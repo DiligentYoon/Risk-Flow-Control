@@ -90,7 +90,7 @@ class R1SafeEnv(R1BaseEnv):
                     self._robot.data.projected_gravity_b,
                     cam_mixed,
                     cam_des_mixed,
-                    self._robot.data.joint_pos[:, self.total_arm_joint_ids],
+                    self._robot.data.joint_pos[:, self.total_arm_joint_ids] - self._robot.data.default_joint_pos[:, self.total_arm_joint_ids],
                     self._robot.data.joint_vel[:, self.total_arm_joint_ids],
                     self.prev_actions["arm"],
                 ], dim=-1),
@@ -99,7 +99,7 @@ class R1SafeEnv(R1BaseEnv):
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     cam_mixed,
-                    self._robot.data.joint_pos[:, self.total_leg_joint_ids],
+                    self._robot.data.joint_pos[:, self.total_leg_joint_ids] - self._robot.data.default_joint_pos[:, self.total_leg_joint_ids],
                     self._robot.data.joint_vel[:, self.total_leg_joint_ids],
                     self.prev_actions["leg"],
                 ], dim=-1),
@@ -134,7 +134,7 @@ class R1SafeEnv(R1BaseEnv):
             self._robot.data.projected_gravity_b,
             cam_mixed,
             cam_des_mixed,
-            self._robot.data.joint_pos[:, total_joint_ids],
+            self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
             self._robot.data.joint_vel[:, total_joint_ids],
         ], dim=-1)
 
@@ -170,13 +170,13 @@ class R1SafeEnv(R1BaseEnv):
         return torch.max(base_tilt, base_height)
 
     def _get_rewards(self) -> torch.Tensor:
-        fail_penalty   = -self.fail.float()
+        terminate_penalty = -self.reset_terminated.float()
         
-        ang_vel_xy_penalty = -torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1)
+        ang_vel_penalty = -torch.sum(torch.square(self.root_ang_vel_b), dim=1)
         lin_vel_penalty = -torch.sum(torch.square(self.root_lin_vel_b), dim=1)
 
         joint_deviation_penalty_hip_xz = -torch.sum(torch.abs(self.joint_deviations[:, self.hip_xz_joint_ids]), dim=-1)
-        joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1)
+        joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.5)
         
         joint_limit_penalty_leg = -torch.sum(self.out_of_limits_joint[:, self.total_leg_joint_ids], dim=1)
         joint_torque_limit_penalty_leg = -torch.sum(self.out_of_limits_torque[:, self.total_leg_joint_ids], dim=1)
@@ -200,10 +200,19 @@ class R1SafeEnv(R1BaseEnv):
         else:
             action_rate_penalty_arm = -torch.sum(torch.square(self.actions[:, self.total_arm_joint_ids] - self.prev_actions[:, self.total_arm_joint_ids]), dim=1)
 
+        # CAM rate over the current policy step, projected onto the pre-step heading.
+        cam_rate_w = (self.cam_w - self.prev_cam_w) / self.step_dt
+        cam_b = quat_apply_inverse(self.root_rot_w, self.cam_w)
+        cam_rate_b = quat_apply_inverse(self.root_rot_w, cam_rate_w)
+
+        cam_xy_penalty = -torch.sum(cam_b[:, :2] * cam_rate_b[:, :2], dim=1).clamp_min(0.0)
+        cam_z_error = (self.cam_des_w[:, 2] - self.cam_w[:, 2]) / (1.0 + self.cam_des_w[:, 2].abs())
+        cam_z_reward = torch.exp(-torch.square(cam_z_error / 0.5) / 0.25)
+
         common_rewards = (
-            self.cfg.p_ang_vel_xy * ang_vel_xy_penalty
+            self.cfg.p_ang_vel * ang_vel_penalty
             + self.cfg.p_lin_vel * lin_vel_penalty
-            + self.cfg.p_fail * fail_penalty
+            + self.cfg.p_fail * terminate_penalty
         )
 
         arm_specific_rewards = (
@@ -214,6 +223,8 @@ class R1SafeEnv(R1BaseEnv):
             + self.cfg.p_joint_vel * joint_vel_penalty_arm
             + self.cfg.p_joint_acc * joint_acc_penalty_arm
             + self.cfg.p_action_rate * action_rate_penalty_arm
+            + self.cfg.p_cam_xy * cam_xy_penalty
+            + self.cfg.r_cam_z * cam_z_reward
         )
 
         leg_specific_rewards = (
@@ -234,10 +245,13 @@ class R1SafeEnv(R1BaseEnv):
         else:
             rewards = common_rewards + arm_specific_rewards + leg_specific_rewards
             self.prev_actions = self.actions.clone()
+        self.prev_cam_w = self.cam_w.clone()
 
         self.extras["reward"] = {
-            "Task Penalty / Common_Ang_Vel_XY": ang_vel_xy_penalty,
+            "Task Reward / Arm_CAM_Z": cam_z_reward,
+            "Task Penalty / Common_Ang_Vel_XY": ang_vel_penalty,
             "Task Penalty / Common_Lin_Vel": lin_vel_penalty,
+            "Task Penalty / Arm_CAM_XY": cam_xy_penalty,
             "Task Penalty / Arm_Deviation": joint_deviation_penalty_arm,
             "Task Penalty / Arm_Joint_Limit": joint_limit_penalty_arm,
             "Task Penalty / Arm_Torque_Limit": joint_torque_limit_penalty_arm,
@@ -331,9 +345,8 @@ class R1SafeEnv(R1BaseEnv):
         cam_w = (spin_w + orbital_w).sum(dim=1)
 
         # Desired CAM: current configuration, zero joint velocity,
-        # commanded base yaw velocity (base-frame z axis).
+        # commanded base yaw velocity = 0 (compared to loco env).
         omega_des_b = torch.zeros_like(self.root_ang_vel_b)
-        omega_des_b[:, 2] = self.commands.command_b[:, 2]
         omega_des_w = quat_apply(data.root_quat_w, omega_des_b)
 
         omega_des_link = rot_wb.transpose(-1, -2) @ omega_des_w[:, None, :, None]

@@ -7,9 +7,10 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 
 from lib.utils.plot_utils import PNGSavePlotter
+from lib.curriculum.curriculum_cfg import CurriculumManagerCfg, CurriculumParamCfg
 
 from tasks.p02_safety_value.envs.R1.R1_base_env_cfg import R1BaseEnvCfg
-from tasks.p03_1_safe_policy.envs.mdp.randomizer import reset_state_from_dataset
+from tasks.p03_safe_policy.envs.mdp.randomizer import reset_state_from_dataset
 
 # Environment for training Reach-avoid network
 @configclass
@@ -46,12 +47,13 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
     
     # ==== Reward ===== #
     r_delta_safety: float = 10.0
+    r_cam_z: float = 10.0
     
     p_pred_error: float = 10.0
     p_lin_vel: float = 1.0
-    p_ang_vel_xy: float = 1.0
+    p_ang_vel: float = 1.0
+    p_cam_xy: float = 0.01
     
-    p_deviation_swing: float = 0.0
     p_deviation_hip: float = 1.0
     p_deviation_arm: float = 0.1
     p_action_rate: float = 0.05
@@ -61,7 +63,7 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
     p_joint_torque_limit: float = 5.0e-4
     p_joint_vel: float = 1.0e-5
     p_joint_acc: float = 1.0e-7
-    p_fail: float = 200
+    p_fail: float = 500
 
 
     ## ============== Self collision =============== ##
@@ -71,6 +73,55 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
         "right_ankle_pitch_link",
         "right_ankle_roll_link",
     ]
+
+    curriculum = CurriculumManagerCfg(
+        params=[
+            CurriculumParamCfg(
+                name="arm_deviation_weight",
+                attr_path="cfg/p_deviation_arm",
+                start_value=0.5,
+                end_value=2.0,
+                schedule="linear",
+                schedule_kwargs={
+                    "warmup": 0.4,
+                    "endup":  0.6
+                }
+            ),
+            CurriculumParamCfg(
+                name="cam_weight",
+                attr_path="cfg/p_cam_xy",
+                start_value=1.0e-3,
+                end_value=5.0e-3,
+                schedule="linear",
+                schedule_kwargs={
+                    "warmup": 0.4,
+                    "endup":  0.6
+                }
+            ),
+            CurriculumParamCfg(
+                name="lin_vel_weight",
+                attr_path="cfg/p_lin_vel",
+                start_value=0.5,
+                end_value=2.0,
+                schedule="linear",
+                schedule_kwargs={
+                    "warmup": 0.4,
+                    "endup":  0.6
+                }
+            ),
+            CurriculumParamCfg(
+                name="ang_vel_weight",
+                attr_path="cfg/p_ang_vel",
+                start_value=0.5,
+                end_value=1.0,
+                schedule="linear",
+                schedule_kwargs={
+                    "warmup": 0.4,
+                    "endup":  0.6
+                }
+            ),
+        ]
+    )
 
     def __post_init__(self):
         super().__post_init__()

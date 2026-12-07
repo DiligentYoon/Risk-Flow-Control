@@ -14,20 +14,14 @@ parser.add_argument("--disable_fabric", type=bool, default=False, help="Disable 
 parser.add_argument("--num_envs", type=int, default=4096, help="Number of environments to simulate.")
 parser.add_argument("--task", type=str, default="R1-safe", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
-parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/2026-10-29_17-29-17_mappo/Predictor/2026-10-29_22-54-23/2026-10-29_23-01-25/agent_10000.pt", help="Path to safety value network checkpoint.")
-parser.add_argument("--initial_dataset", type=str, default="logs/r1_loco/2026-10-29_17-29-17_mappo/Predictor/2026-10-29_22-54-23/2026-10-29_23-01-25/collected/risk_init_dataset.pt", help="Path to Risk Initial dataset.")
+parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/1207_CAM_cooperative_mappo/Predictor/2026-12-07_13-49-57/2026-12-07_13-56-12/predictor.pt", help="Path to safety value network checkpoint.")
+parser.add_argument("--initial_dataset", type=str, default=None, help="Path to Risk Initial dataset.")
 
 parser.add_argument("--algorithm",
                     type=str,
                     default="MAPPO",
                     choices=["PPO", "SAC", "TD3", "MAPPO"],
                     help="The RL algorithm used for training the agent.")
-
-parser.add_argument("--model",
-                    type=str,
-                    default="MLP",
-                    choices=["MLP", "Shared"],
-                    help="The NN model used for training the agent.")
 
 # append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
@@ -128,6 +122,7 @@ def main():
 
     # ======================= Model Factory (Model & Buffer) =========================
     from tasks.p03_safe_policy.models.model_factory import ReachAvoidModelFactory
+    is_shared = (cfg["models"]["model_type"] == "shared")
     multi_agent = algorithm == "mappo"
     cfg["models"]["multi_agent"] = multi_agent
     if cfg["buffer"]["buffer_size"] == -1:
@@ -144,15 +139,19 @@ def main():
 
     # ====================== Agent Spawn  ==========================
     if multi_agent:
-        from tasks.p03_safe_policy.agents.reach_avoid_mappo import ReachAvoidMAPPO
-        agent = ReachAvoidMAPPO(observation_space=env.observation_space,
-                                state_space=env.state_space,
-                                action_space=env.action_space,
-                                possible_agents=model_factory.possible_agents,
-                                model=models,
-                                buffer=buffer,
-                                device=env.device,
-                                cfg=cfg["agent"])
+        if is_shared:
+            from tasks.p03_safe_policy.agents.reach_avoid_cooperative_mappo import ReachAvoidCooperativeMAPPO
+            pass
+        else:
+            from tasks.p03_safe_policy.agents.reach_avoid_mappo import ReachAvoidMAPPO
+            agent = ReachAvoidMAPPO(observation_space=env.observation_space,
+                                    state_space=env.state_space,
+                                    action_space=env.action_space,
+                                    possible_agents=model_factory.possible_agents,
+                                    model=models,
+                                    buffer=buffer,
+                                    device=env.device,
+                                    cfg=cfg["agent"])
     else:
         from tasks.p03_safe_policy.agents.reach_avoid_ppo import ReachAvoidPPO
         agent = ReachAvoidPPO(model=models,
