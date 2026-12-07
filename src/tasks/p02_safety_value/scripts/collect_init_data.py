@@ -285,12 +285,12 @@ def main():
     log_interval = 500
     persistent_steps = int(collection_cfg.get("persistent_risk_steps", 10))
     risk_threshold = float(collection_cfg.get("risk_threshold", 0.0))
-    risk_upper_bound = float(collection_cfg.get("risk_upper_bound"), 1.0)
+    risk_upper_bound = float(collection_cfg.get("risk_upper_bound", 1.0))
     
     risk_streak = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
     collected = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
 
-    obs, states, safety_states, infos = env.reset()
+    obs, states, safety_states, safety_values, infos = env.reset()
 
     timestep = 0
     t_start = time.time()

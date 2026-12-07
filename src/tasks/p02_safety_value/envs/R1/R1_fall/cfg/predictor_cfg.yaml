@@ -20,6 +20,6 @@ agent:
 collection:
   capacity: 56000
   max_timestep: 64000
-  persistent_risk_steps: 10
-  risk_threshold: 0.0
+  persistent_risk_steps: 5
+  risk_threshold: -0.1
   risk_upper_bound: 0.5

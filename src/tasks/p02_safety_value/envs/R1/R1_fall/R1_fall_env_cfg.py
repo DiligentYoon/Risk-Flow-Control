@@ -63,7 +63,7 @@ class R1FallEnvCfg(R1BaseEnvCfg):
         heading_command=False,
         heading_control_stiffness=0.0,
         ranges=UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=(0.0, 1.0),
+            lin_vel_x=(0.0, 2.0),
             lin_vel_y=(0.0, 0.0),
             ang_vel_z=(-1.0, 1.0),
         ),
@@ -103,8 +103,8 @@ class R1FallEnvCfg(R1BaseEnvCfg):
                 "velocity_range": {
                     "x": (-3.0, 3.0),
                     "y": (-3.0, 3.0),
-                    "roll": (-2.0, 2.0),
-                    "pitch": (-2.0, 2.0),
+                    "roll": (-3.0, 3.0),
+                    "pitch": (-3.0, 3.0),
                 }
             }
         )
