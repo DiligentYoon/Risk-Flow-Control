@@ -62,7 +62,6 @@ class R1BaseEnv(Env):
                 [
                     r"waist_(roll|yaw)_joint",
                     r".*_wrist_roll_joint",
-                    r".*_elbow_joint",
                 ]
             )
         )
@@ -70,6 +69,7 @@ class R1BaseEnv(Env):
         self.swing_arm_joint_ids, _ = self._robot.find_joints(
             [
                 r".*_shoulder_(roll|pitch|yaw)_joint",
+                r".*_elbow_joint",
             ]
         )
 
