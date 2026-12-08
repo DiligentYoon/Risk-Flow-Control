@@ -202,12 +202,8 @@ class R1SafeEnv(R1BaseEnv):
 
         # CAM rate over the current policy step, projected onto the pre-step heading.
         cam_rate_w = (self.cam_w - self.prev_cam_w) / self.step_dt
-        cam_b = quat_apply_inverse(self.root_rot_w, self.cam_w)
-        cam_rate_b = quat_apply_inverse(self.root_rot_w, cam_rate_w)
-
-        cam_xy_penalty = -torch.sum(cam_b[:, :2] * cam_rate_b[:, :2], dim=1).clamp_min(0.0)
-        cam_z_error = (self.cam_des_w[:, 2] - self.cam_w[:, 2]) / (1.0 + self.cam_des_w[:, 2].abs())
-        cam_z_reward = torch.exp(-torch.square(cam_z_error / 0.5) / 0.25)
+        cam_xy_penalty = -torch.sum(self.cam_w[:, :2] * cam_rate_w[:, :2], dim=1).clamp_min(0.0)
+        cam_z_reward = torch.exp(-torch.square(self.cam_w[:, 2] / 0.25))
 
         common_rewards = (
             self.cfg.p_ang_vel * ang_vel_penalty
@@ -296,9 +292,9 @@ class R1SafeEnv(R1BaseEnv):
             self.prev_actions["arm"][env_ids] = 0.0
         else:
             self.prev_actions[env_ids] = 0.0
-        self.prev_cam_w[env_ids] = 0.0
 
         self._compute_intermediate_values(env_ids)
+        self.prev_cam_w[env_ids] = self.cam_w[env_ids]
 
     def _compute_intermediate_values(self, env_ids: torch.Tensor | None = None):
         i = env_ids if env_ids is not None else self._robot._ALL_INDICES
@@ -346,14 +342,7 @@ class R1SafeEnv(R1BaseEnv):
 
         # Desired CAM: current configuration, zero joint velocity,
         # commanded base yaw velocity = 0 (compared to loco env).
-        omega_des_b = torch.zeros_like(self.root_ang_vel_b)
-        omega_des_w = quat_apply(data.root_quat_w, omega_des_b)
-
-        omega_des_link = rot_wb.transpose(-1, -2) @ omega_des_w[:, None, :, None]
-        spin_des_w = (rot_wb @ (self.body_inertia_b @ omega_des_link)).squeeze(-1)
-        vel_des_w = torch.cross(omega_des_w[:, None, :].expand_as(r), r, dim=-1)
-        orbital_des_w = torch.cross(r, self.body_mass * vel_des_w, dim=-1)
-        cam_des_w = (spin_des_w + orbital_des_w).sum(dim=1)
+        cam_des_w = torch.zeros_like(cam_w)
 
         return com_w, com_vel_w, cam_w, cam_des_w
 

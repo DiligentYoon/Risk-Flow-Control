@@ -28,7 +28,7 @@ class SharedBackbone(Model):
         self.head_arm = nn.Sequential(nn.Linear(128, d_arm), 
                                       nn.ELU())
         
-        self.head_leg = nn.Sequential(nn.Linear(128, d_arm), 
+        self.head_leg = nn.Sequential(nn.Linear(128, d_leg), 
                                       nn.ELU())
 
     def forward(self, x):

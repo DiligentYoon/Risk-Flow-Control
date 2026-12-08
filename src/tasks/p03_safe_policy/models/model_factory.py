@@ -78,7 +78,38 @@ class ReachAvoidModelFactory:
         if self.model_cfg["multi_agent"]:
             models = {}
             if self.model_cfg["model_type"] == "shared":
-                pass
+                reference_uid = self.possible_agents[0]
+
+                shared_actor = ReachAvoidSharedActor(
+                    possible_agents=self.possible_agents,
+                    num_observations=self.observation_size,
+                    num_actions=self.action_size,
+                    encoder_hidden_dim=128,
+                    min_log_std=self.model_cfg["policy"]["min_log_std"],
+                    max_log_std=self.model_cfg["policy"]["max_log_std"],
+                    squash=self.model_cfg["squashed"],
+                    device=self.device,
+                )
+
+                ra_critic = ReachAvoidCritic(num_states=self.state_size[reference_uid],
+                                             device=self.device,
+                                             M=self.model_cfg["ra_value"]["M"])
+
+                time_compensator = TimeCompensator(num_states=self.state_size[reference_uid],
+                                                   device=self.device,
+                                                   ra_gamma=self.agent_cfg["ra_discount_factor"])
+
+                models["shared"] = {
+                                    "actor": shared_actor,
+                                    "ra_critic": ra_critic,
+                                    "time_compensator": time_compensator
+                                }
+
+                for uid in self.possible_agents:
+                    models[uid] = {
+                        "value_critic": ValueCritic(num_states=self.state_size[uid],
+                                                    device=self.device)
+                    }
             else:
                 for uid in self.possible_agents:
                     actor = ReachAvoidActor(num_observations=self.observation_size[uid],

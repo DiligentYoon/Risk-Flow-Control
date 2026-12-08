@@ -141,7 +141,14 @@ def main():
     if multi_agent:
         if is_shared:
             from tasks.p03_safe_policy.agents.reach_avoid_cooperative_mappo import ReachAvoidCooperativeMAPPO
-            pass
+            agent = ReachAvoidCooperativeMAPPO(observation_space=env.observation_space,
+                                               state_space=env.state_space,
+                                               action_space=env.action_space,
+                                               possible_agents=model_factory.possible_agents,
+                                               model=models,
+                                               buffer=buffer,
+                                               device=env.device,
+                                               cfg=cfg["agent"])
         else:
             from tasks.p03_safe_policy.agents.reach_avoid_mappo import ReachAvoidMAPPO
             agent = ReachAvoidMAPPO(observation_space=env.observation_space,

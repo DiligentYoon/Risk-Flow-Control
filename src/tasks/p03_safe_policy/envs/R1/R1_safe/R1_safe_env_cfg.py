@@ -79,12 +79,12 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
             CurriculumParamCfg(
                 name="arm_deviation_weight",
                 attr_path="cfg/p_deviation_arm",
-                start_value=0.5,
-                end_value=2.0,
+                start_value=0.1,
+                end_value=0.5,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.6
+                    "warmup": 0.3,
+                    "endup":  0.7
                 }
             ),
             CurriculumParamCfg(
@@ -94,30 +94,30 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
                 end_value=5.0e-3,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.6
+                    "warmup": 0.3,
+                    "endup":  0.7
                 }
             ),
             CurriculumParamCfg(
                 name="lin_vel_weight",
                 attr_path="cfg/p_lin_vel",
                 start_value=0.5,
-                end_value=2.0,
+                end_value=3.0,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.6
+                    "warmup": 0.3,
+                    "endup":  0.7
                 }
             ),
             CurriculumParamCfg(
                 name="ang_vel_weight",
                 attr_path="cfg/p_ang_vel",
                 start_value=0.5,
-                end_value=1.0,
+                end_value=3.0,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.6
+                    "warmup": 0.3,
+                    "endup":  0.7
                 }
             ),
         ]
