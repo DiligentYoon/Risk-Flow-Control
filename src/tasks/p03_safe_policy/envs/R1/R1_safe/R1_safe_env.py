@@ -202,11 +202,6 @@ class R1SafeEnv(R1BaseEnv):
         else:
             action_rate_penalty_arm = -torch.sum(torch.square(self.actions[:, self.total_arm_joint_ids] - self.prev_actions[:, self.total_arm_joint_ids]), dim=1)
 
-        # CAM rate over the current policy step, projected onto the pre-step heading.
-        cam_rate_w = (self.cam_w - self.prev_cam_w) / self.step_dt
-        cam_xy_penalty = -torch.sum(self.cam_w[:, :2] * cam_rate_w[:, :2], dim=1).clamp_min(0.0)
-        cam_z_reward = torch.exp(-torch.square(self.cam_w[:, 2] / 0.25))
-
         common_rewards = (
             self.cfg.p_ang_vel * ang_vel_penalty
             + self.cfg.p_lin_vel * lin_vel_penalty
@@ -221,8 +216,6 @@ class R1SafeEnv(R1BaseEnv):
             + self.cfg.p_joint_vel * joint_vel_penalty_arm
             + self.cfg.p_joint_acc * joint_acc_penalty_arm
             + self.cfg.p_action_rate * action_rate_penalty_arm
-            + self.cfg.p_cam_xy * cam_xy_penalty
-            + self.cfg.r_cam_z * cam_z_reward
         )
 
         leg_specific_rewards = (
@@ -246,10 +239,8 @@ class R1SafeEnv(R1BaseEnv):
         self.prev_cam_w = self.cam_w.clone()
 
         self.extras["reward"] = {
-            "Task Reward / Arm_CAM_Z": cam_z_reward,
             "Task Penalty / Common_Ang_Vel_XY": ang_vel_penalty,
             "Task Penalty / Common_Lin_Vel": lin_vel_penalty,
-            "Task Penalty / Arm_CAM_XY": cam_xy_penalty,
             "Task Penalty / Arm_Deviation": joint_deviation_penalty_arm,
             "Task Penalty / Arm_Joint_Limit": joint_limit_penalty_arm,
             "Task Penalty / Arm_Torque_Limit": joint_torque_limit_penalty_arm,
