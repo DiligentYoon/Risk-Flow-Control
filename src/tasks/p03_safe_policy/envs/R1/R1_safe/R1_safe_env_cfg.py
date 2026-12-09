@@ -23,8 +23,8 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
     ## ========== Multi Agent Setting =========== ##
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 12, "leg": 12}
-    observation_space = {"arm": 51, "leg": 48}
-    state_space = {"arm": 88, "leg": 88}
+    observation_space = {"arm": 45, "leg": 45}
+    state_space = {"arm": 82, "leg": 82}
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
@@ -47,21 +47,21 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
     
     # ==== Reward ===== #
     r_delta_safety: float = 10.0
-    r_cam_z: float = 10.0
+    r_cam_z: float = 0.0
     
     p_pred_error: float = 10.0
     p_lin_vel: float = 1.0
     p_ang_vel: float = 1.0
-    p_cam_xy: float = 0.01
+    p_cam_xy: float = 0.0
     
-    p_deviation_hip: float = 1.0
-    p_deviation_arm: float = 0.1
-    p_action_rate: float = 0.05
+    p_deviation_hip: float = 2.0
+    p_deviation_arm: float = 0.01
+    p_action_rate: float = 0.1
     p_limits: float = 10.0
     
     p_joint_torque: float = 5.0e-6
     p_joint_torque_limit: float = 5.0e-4
-    p_joint_vel: float = 1.0e-5
+    p_joint_vel: float = 5.0e-4
     p_joint_acc: float = 1.0e-7
     p_fail: float = 500
 
@@ -79,22 +79,11 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
             CurriculumParamCfg(
                 name="arm_deviation_weight",
                 attr_path="cfg/p_deviation_arm",
-                start_value=0.1,
-                end_value=0.5,
+                start_value=0.01,
+                end_value=0.05,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.3,
-                    "endup":  0.7
-                }
-            ),
-            CurriculumParamCfg(
-                name="cam_weight",
-                attr_path="cfg/p_cam_xy",
-                start_value=1.0e-3,
-                end_value=5.0e-3,
-                schedule="linear",
-                schedule_kwargs={
-                    "warmup": 0.3,
+                    "warmup": 0.4,
                     "endup":  0.7
                 }
             ),
@@ -102,10 +91,10 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
                 name="lin_vel_weight",
                 attr_path="cfg/p_lin_vel",
                 start_value=0.5,
-                end_value=3.0,
+                end_value=2.0,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.3,
+                    "warmup": 0.4,
                     "endup":  0.7
                 }
             ),
@@ -113,10 +102,21 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
                 name="ang_vel_weight",
                 attr_path="cfg/p_ang_vel",
                 start_value=0.5,
-                end_value=3.0,
+                end_value=2.0,
                 schedule="linear",
                 schedule_kwargs={
-                    "warmup": 0.3,
+                    "warmup": 0.4,
+                    "endup":  0.7
+                }
+            ),
+            CurriculumParamCfg(
+                name="joint_acc_weight",
+                attr_path="cfg/p_joint_acc",
+                start_value=1.0e-7,
+                end_value=1.0e-6,
+                schedule="linear",
+                schedule_kwargs={
+                    "warmup": 0.4,
                     "endup":  0.7
                 }
             ),

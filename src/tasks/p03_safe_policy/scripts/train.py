@@ -122,8 +122,8 @@ def main():
 
     # ======================= Model Factory (Model & Buffer) =========================
     from tasks.p03_safe_policy.models.model_factory import ReachAvoidModelFactory
-    is_shared = (cfg["models"]["model_type"] == "shared")
     multi_agent = algorithm == "mappo"
+    is_shared = (cfg["models"]["model_type"] == "shared")
     cfg["models"]["multi_agent"] = multi_agent
     if cfg["buffer"]["buffer_size"] == -1:
         cfg["buffer"]["buffer_size"] = cfg["agent"]["rollouts"]

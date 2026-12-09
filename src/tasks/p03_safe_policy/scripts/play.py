@@ -125,6 +125,7 @@ def main():
     # ======================= Model Factory (Model & Buffer) =========================
     from tasks.p03_safe_policy.models.model_factory import ReachAvoidModelFactory
     multi_agent = algorithm == "mappo"
+    is_shared = (cfg["models"]["model_type"] == "shared")
     cfg["models"]["multi_agent"] = multi_agent
     if cfg["buffer"]["buffer_size"] == -1:
         cfg["buffer"]["buffer_size"] = cfg["agent"]["rollouts"]
@@ -140,15 +141,26 @@ def main():
 
     # ====================== Agent Spawn  ==========================
     if multi_agent:
-        from tasks.p03_safe_policy.agents.reach_avoid_mappo import ReachAvoidMAPPO
-        agent = ReachAvoidMAPPO(observation_space=env.observation_space,
-                                state_space=env.state_space,
-                                action_space=env.action_space,
-                                possible_agents=model_factory.possible_agents,
-                                model=models,
-                                buffer=buffer,
-                                device=env.device,
-                                cfg=cfg["agent"])
+        if is_shared:
+            from tasks.p03_safe_policy.agents.reach_avoid_cooperative_mappo import ReachAvoidCooperativeMAPPO
+            agent = ReachAvoidCooperativeMAPPO(observation_space=env.observation_space,
+                                               state_space=env.state_space,
+                                               action_space=env.action_space,
+                                               possible_agents=model_factory.possible_agents,
+                                               model=models,
+                                               buffer=buffer,
+                                               device=env.device,
+                                               cfg=cfg["agent"])
+        else:
+            from tasks.p03_safe_policy.agents.reach_avoid_mappo import ReachAvoidMAPPO
+            agent = ReachAvoidMAPPO(observation_space=env.observation_space,
+                                    state_space=env.state_space,
+                                    action_space=env.action_space,
+                                    possible_agents=model_factory.possible_agents,
+                                    model=models,
+                                    buffer=buffer,
+                                    device=env.device,
+                                    cfg=cfg["agent"])
     else:
         from tasks.p03_safe_policy.agents.reach_avoid_ppo import ReachAvoidPPO
         agent = ReachAvoidPPO(model=models,
@@ -234,24 +246,29 @@ def main():
                 next_infos,
             ) = env.step(actions)
             # safety value-based reward
-            if not multi_agent:
-                current_pred_reach_avoid_value, _, _ = agent.ra_critic(states)
-                current_pred_reach_avoid_value = agent.ra_standardizer.destandardize(current_pred_reach_avoid_value)
-                current_pred_compensate_gamma, _, _ = agent.time_compensator(states)
-            else:
+            if multi_agent:
                 current_pred_reach_avoid_value.fill_(0)
                 current_pred_compensate_gamma.fill_(0)
                 state_per_agent = states.reshape(env.num_envs, model_factory.num_agents, -1)
-                for i, uid in enumerate(model_factory.possible_agents):
-                    current_pred_reach_avoid_value_i, _, _ = agent.ra_critics[uid](state_per_agent[:, i])
-                    current_pred_reach_avoid_value_i = agent.ra_standardizers[uid].destandardize(current_pred_reach_avoid_value_i)
-                    current_pred_compensate_factor_i, _, _ = agent.time_compensators[uid](state_per_agent[:, i])
+                if is_shared:
+                    current_pred_reach_avoid_value, _, _ = agent.ra_critic(state_per_agent[:, 0])
+                    current_pred_reach_avoid_value = agent.ra_standardizer.destandardize(current_pred_reach_avoid_value)
+                    current_pred_compensate_gamma, _, _ = agent.time_compensator(state_per_agent[:, 0])
+                else:
+                    for i, uid in enumerate(model_factory.possible_agents):
+                        current_pred_reach_avoid_value_i, _, _ = agent.ra_critics[uid](state_per_agent[:, i])
+                        current_pred_reach_avoid_value_i = agent.ra_standardizers[uid].destandardize(current_pred_reach_avoid_value_i)
+                        current_pred_compensate_factor_i, _, _ = agent.time_compensators[uid](state_per_agent[:, i])
 
-                    current_pred_reach_avoid_value += current_pred_reach_avoid_value_i
-                    current_pred_compensate_gamma += current_pred_compensate_factor_i
-                current_pred_reach_avoid_value /= model_factory.num_agents
-                current_pred_compensate_gamma /= model_factory.num_agents
-
+                        current_pred_reach_avoid_value += current_pred_reach_avoid_value_i
+                        current_pred_compensate_gamma += current_pred_compensate_factor_i
+                    current_pred_reach_avoid_value /= model_factory.num_agents
+                    current_pred_compensate_gamma /= model_factory.num_agents
+            else:
+                current_pred_reach_avoid_value, _, _ = agent.ra_critic(states)
+                current_pred_reach_avoid_value = agent.ra_standardizer.destandardize(current_pred_reach_avoid_value)
+                current_pred_compensate_gamma, _, _ = agent.time_compensator(states)
+                
             current_pred_safety_value = pred_agent.predict(safety_states)
             next_pred_safety_value = pred_agent.predict(final_safety_states)
             delta_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)

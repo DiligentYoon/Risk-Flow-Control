@@ -44,8 +44,8 @@ agent:
   # for ra_ppo
   value_discount_factor: 0.99
   value_loss_scale: 1.0
-  compensator_use: False
-  normalize_compensator: False
+  compensator_use: True
+  normalize_compensator: True
   ra_discount_factor: 0.999
   ra_loss_scale: 1.0
 

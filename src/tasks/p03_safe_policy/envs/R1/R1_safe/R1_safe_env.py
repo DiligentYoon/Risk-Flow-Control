@@ -88,8 +88,8 @@ class R1SafeEnv(R1BaseEnv):
                     self._robot.data.root_lin_vel_b,
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
-                    cam_mixed,
-                    cam_des_mixed,
+                    # cam_mixed,
+                    # cam_des_mixed,
                     self._robot.data.joint_pos[:, self.total_arm_joint_ids] - self._robot.data.default_joint_pos[:, self.total_arm_joint_ids],
                     self._robot.data.joint_vel[:, self.total_arm_joint_ids],
                     self.prev_actions["arm"],
@@ -98,7 +98,7 @@ class R1SafeEnv(R1BaseEnv):
                     self._robot.data.root_lin_vel_b,
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
-                    cam_mixed,
+                    # cam_mixed,
                     self._robot.data.joint_pos[:, self.total_leg_joint_ids] - self._robot.data.default_joint_pos[:, self.total_leg_joint_ids],
                     self._robot.data.joint_vel[:, self.total_leg_joint_ids],
                     self.prev_actions["leg"],
@@ -109,8 +109,8 @@ class R1SafeEnv(R1BaseEnv):
                 self._robot.data.root_lin_vel_b,
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
-                cam_mixed,
-                cam_des_mixed,
+                # cam_mixed,
+                # cam_des_mixed,
                 self._robot.data.joint_pos,
                 self._robot.data.joint_vel,
                 self.prev_actions,
@@ -132,8 +132,8 @@ class R1SafeEnv(R1BaseEnv):
             self._robot.data.root_lin_vel_b,
             self._robot.data.root_ang_vel_b,
             self._robot.data.projected_gravity_b,
-            cam_mixed,
-            cam_des_mixed,
+            # cam_mixed,
+            # cam_des_mixed,
             self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
             self._robot.data.joint_vel[:, total_joint_ids],
         ], dim=-1)
@@ -175,8 +175,10 @@ class R1SafeEnv(R1BaseEnv):
         ang_vel_penalty = -torch.sum(torch.square(self.root_ang_vel_b), dim=1)
         lin_vel_penalty = -torch.sum(torch.square(self.root_lin_vel_b), dim=1)
 
+        velocity_coeff = torch.sum(torch.square(self.root_ang_vel_b), dim=1)
+        # velocity_coeff = torch.sum(torch.square(self.root_ang_vel_b), dim=1) + torch.sum(torch.square(self.root_lin_vel_b), dim=1)
         joint_deviation_penalty_hip_xz = -torch.sum(torch.abs(self.joint_deviations[:, self.hip_xz_joint_ids]), dim=-1)
-        joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.5)
+        joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1) * torch.exp(-velocity_coeff / 0.25)
         
         joint_limit_penalty_leg = -torch.sum(self.out_of_limits_joint[:, self.total_leg_joint_ids], dim=1)
         joint_torque_limit_penalty_leg = -torch.sum(self.out_of_limits_torque[:, self.total_leg_joint_ids], dim=1)
