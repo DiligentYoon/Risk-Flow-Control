@@ -16,7 +16,7 @@ parser.add_argument("--video_length", type=int, default=500, help="Length of the
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
 parser.add_argument("--disable_fabric", type=bool, default=False, help="Disable fabric and use USD I/O operations.")
 parser.add_argument("--num_envs", type=int, default=2048, help="Number of environments to simulate.")
-parser.add_argument("--task", type=str, default="R1-fall", help="Name of the task.")
+parser.add_argument("--task", type=str, default="G1-fall", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
 
 parser.add_argument("--max_episodes", type=int, default=15000, help="Total number of episodes to collect.")

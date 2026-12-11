@@ -13,7 +13,7 @@ parser.add_argument("--video_length", type=int, default=500, help="Length of the
 parser.add_argument("--video_interval", type=int, default=2000, help="Interval between video recordings (in steps).")
 parser.add_argument("--disable_fabric", type=bool, default=False, help="Disable fabric and use USD I/O operations.")
 parser.add_argument("--num_envs", type=int, default=1, help="Number of environments to simulate.")
-parser.add_argument("--task", type=str, default="R1-safe-play", help="Name of the task.")
+parser.add_argument("--task", type=str, default="G1-safe-play", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
 parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/1207_CAM_cooperative_mappo/Predictor/2026-12-07_13-49-57/2026-12-07_13-56-12/predictor.pt", help="Path to safety value network checkpoint.")
 parser.add_argument("--initial_dataset", type=str, default=None, help="Path to Risk Initial dataset.")

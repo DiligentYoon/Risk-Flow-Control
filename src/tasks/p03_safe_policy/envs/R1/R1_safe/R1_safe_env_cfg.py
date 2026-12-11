@@ -10,7 +10,7 @@ from lib.utils.plot_utils import PNGSavePlotter
 from lib.curriculum.curriculum_cfg import CurriculumManagerCfg, CurriculumParamCfg
 
 from tasks.p02_safety_value.envs.R1.R1_base_env_cfg import R1BaseEnvCfg
-from tasks.p03_safe_policy.envs.mdp.randomizer import reset_state_from_dataset
+from tasks.p03_safe_policy.envs.R1.mdp.randomizer import reset_state_from_dataset
 
 # Environment for training Reach-avoid network
 @configclass

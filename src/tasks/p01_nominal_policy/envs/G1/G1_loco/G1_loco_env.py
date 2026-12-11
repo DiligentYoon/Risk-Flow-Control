@@ -60,6 +60,7 @@ class G1LocoEnv(G1BaseEnv):
         self.step_period = int(self.cfg.time_period / self.step_dt) * torch.ones(self.num_envs, dtype=torch.long, device=self.device)
         self.full_step_period = int(2 * self.cfg.time_period / self.step_dt) * torch.ones(self.num_envs, dtype=torch.long, device=self.device)
 
+        self.contact_force = torch.zeros((self.num_envs, self.contact_sensors.num_bodies), dtype=torch.float, device=self.device)
         self.contact_schedule = torch.zeros(self.num_envs, device=self.device)
         self.phase_sin = torch.zeros(self.num_envs, device=self.device)
         self.phase_cos = torch.zeros(self.num_envs, device=self.device)
@@ -251,6 +252,7 @@ class G1LocoEnv(G1BaseEnv):
         joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1) 
         joint_deviation_swing_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.5)
 
+        contact_force_penalty = -torch.sum(self.contact_force[:, self.denied_collision_link_ids], dim=-1)
         ang_vel_xy_penalty = -torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1)
         lin_vel_z_penalty = -torch.abs(self.root_lin_vel_w[:, 2])
 
@@ -287,6 +289,7 @@ class G1LocoEnv(G1BaseEnv):
             self.cfg.r_flat * flat_rewards
             + self.cfg.r_track_ang_vel * ang_vel_rewards
             + self.cfg.r_track_height * height_rewards
+            + self.cfg.p_contact_force * contact_force_penalty
             + self.cfg.p_ang_vel_xy * ang_vel_xy_penalty
             + self.cfg.p_lin_vel_z * lin_vel_z_penalty
             + self.cfg.p_termination * terminate_penalty
@@ -420,6 +423,7 @@ class G1LocoEnv(G1BaseEnv):
         self.cam_w[i] = cam_w[i]
         self.cam_des_w[i] = cam_des_w[i]
 
+        self.contact_force[i] = torch.norm(self.contact_sensors.data.net_forces_w[i], dim=-1)
         self.contact_time[i] = self.contact_sensors.data.current_contact_time[i][:, self.ankle_contact_roll_link_ids]
         self.in_contact[i] = self.contact_time[i] > 0.0
 

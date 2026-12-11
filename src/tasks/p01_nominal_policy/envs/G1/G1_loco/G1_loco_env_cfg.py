@@ -44,6 +44,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     r_cam_z: float = 10.0
 
     p_cam_xy: float = 0.01
+    p_contact_force: float = 1.0e-5
     p_support_xy: float = 2.0
     p_lin_vel_z: float = 2.0
     p_ang_vel_xy: float = 2.0
@@ -87,7 +88,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
                 name="swing_deviation_weight",
                 attr_path="cfg/p_deviation_swing",
                 start_value=0.5,
-                end_value=2.0,
+                end_value=3.0,
                 schedule="linear",
                 schedule_kwargs={"warmup": 0.4, "endup": 0.6},
             ),
