@@ -14,7 +14,7 @@ parser.add_argument("--disable_fabric", type=bool, default=False, help="Disable 
 parser.add_argument("--num_envs", type=int, default=4096, help="Number of environments to simulate.")
 parser.add_argument("--task", type=str, default="R1-safe", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
-parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/1207_CAM_cooperative_mappo/Predictor/2026-12-07_13-49-57/2026-12-07_13-56-12/predictor.pt", help="Path to safety value network checkpoint.")
+parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/1207_CAM_cooperative_mappo/Predictor/02_more_risk/2026-12-09_23-13-01/predictor.pt", help="Path to safety value network checkpoint.")
 parser.add_argument("--initial_dataset", type=str, default=None, help="Path to Risk Initial dataset.")
 
 parser.add_argument("--algorithm",

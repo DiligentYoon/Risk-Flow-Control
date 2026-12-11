@@ -19,10 +19,9 @@ parser.add_argument("--num_envs", type=int, default=2048, help="Number of enviro
 parser.add_argument("--task", type=str, default="R1-fall", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
 
-parser.add_argument("--rollout_steps",
-                    type=int,
-                    default=3000,
-                    help="Number of vectorized environment steps to collect.")
+parser.add_argument("--max_episodes", type=int, default=15000, help="Total number of episodes to collect.")
+parser.add_argument("--unsafe_ratio", type=float, default=0.7, help="Target proportion of unsafe episodes.")
+parser.add_argument("--rollout_steps", type=int, default=10000, help="Number of vectorized environment steps to collect.")
 
 parser.add_argument("--algorithm",
                     type=str,
@@ -238,6 +237,8 @@ def main():
         num_envs=env.num_envs,
         safety_state_dim=env._unwrapped.num_safety_states,
         max_episode_length=env._unwrapped.max_episode_length,
+        max_episodes=args_cli.max_episodes,
+        unsafe_ratio=args_cli.unsafe_ratio,
         metadata=metadata,
     )
 
@@ -260,7 +261,7 @@ def main():
     start_time = time.time()
 
     try:
-        while (simulation_app.is_running() and timestep < args_cli.rollout_steps):
+        while (simulation_app.is_running() and timestep < args_cli.rollout_steps and not collector.is_full):
             with torch.inference_mode():
                 actions, _, _ = agent.act(obs, infos, timestep=timestep, deterministic=True)
 
@@ -302,9 +303,10 @@ def main():
                 print(
                     f"[COLLECT] "
                     f"step={timestep}/{args_cli.rollout_steps} | "
-                    f"episodes={collector.episode_count} | "
-                    f"episodes_interval={CLI_num_written} | "
-                    f"samples={collector.sample_count}"
+                    f"episodes={collector.episode_count}/{collector.max_episodes} | "
+                    f"safe={collector.safe_episode_count}/{collector.max_safe_episodes} | "
+                    f"unsafe={collector.unsafe_episode_count}/{collector.max_unsafe_episodes} | "
+                    f"samples_received={collector.sample_count}"
                 )
 
                 CLI_num_written = 0

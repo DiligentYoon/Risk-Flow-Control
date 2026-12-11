@@ -101,10 +101,11 @@ class R1FallEnvCfg(R1BaseEnvCfg):
             params={
                 "asset_cfg": SceneEntityCfg("robot", body_names="waist_yaw_link"),
                 "velocity_range": {
-                    "x": (-3.0, 3.0),
-                    "y": (-3.0, 3.0),
+                    "x": (-1.5, 1.5),
+                    "y": (-1.5, 1.5),
                     "roll": (-3.0, 3.0),
                     "pitch": (-3.0, 3.0),
+                    "yaw": (-3.0, 3.0)
                 }
             }
         )

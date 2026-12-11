@@ -80,7 +80,7 @@ class R1SafeEnvCfg(R1BaseEnvCfg):
                 name="arm_deviation_weight",
                 attr_path="cfg/p_deviation_arm",
                 start_value=0.01,
-                end_value=0.05,
+                end_value=0.1,
                 schedule="linear",
                 schedule_kwargs={
                     "warmup": 0.4,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import math
 from typing import Any
 
 import h5py
@@ -24,6 +25,8 @@ class SafetyRolloutCollector:
         num_envs: int,
         safety_state_dim: int,
         max_episode_length: int,
+        max_episodes: int,
+        unsafe_ratio: float,
         metadata: dict[str, Any] | None = None,
         compression: str | None = "lzf",
     ) -> None:
@@ -57,6 +60,20 @@ class SafetyRolloutCollector:
         self.episode_count = 0
         self.sample_count = 0
         self.closed = False
+
+        # Episode collection quotas
+        self.max_episodes = max_episodes
+        self.unsafe_ratio = unsafe_ratio
+
+        self.max_unsafe_episodes = math.ceil(max_episodes * unsafe_ratio)
+        self.max_safe_episodes = max_episodes - self.max_unsafe_episodes
+
+        self.safe_episode_count = 0
+        self.unsafe_episode_count = 0
+
+    @property
+    def is_full(self) -> bool:
+        return self.episode_count >= self.max_episodes
 
     def append(
         self,
@@ -115,15 +132,30 @@ class SafetyRolloutCollector:
         done_env_ids = torch.nonzero(done, as_tuple=False).squeeze(-1)
 
         # done env extraction
-        if self.file is not None:
-            num_written = 0
-            for env_id in done_env_ids.tolist():
-                self._write_episode(env_id, partial=False)
-                # step index reset
-                self.episode_lengths[env_id] = 0
+        num_written = 0
+
+        for env_id in done_env_ids.tolist():
+            is_unsafe = terminated[env_id].item()
+            if is_unsafe:
+                accept = self.unsafe_episode_count < self.max_unsafe_episodes
+            else:
+                accept = self.safe_episode_count < self.max_safe_episodes
+
+            if accept:
+                if self.file is not None:
+                    self._write_episode(env_id, partial=False)
+                else:
+                    self.episode_count += 1
+
+                if is_unsafe:
+                    self.unsafe_episode_count += 1
+                else:
+                    self.safe_episode_count += 1
+
                 num_written += 1
-        else:
-            num_written = len(done_env_ids.tolist())
+
+            # Reset regardless of episode acceptance.
+            self.episode_lengths[env_id] = 0
 
         return num_written
 
@@ -149,6 +181,11 @@ class SafetyRolloutCollector:
         if self.file is not None:
             self.file.attrs["num_episodes"] = self.episode_count
             self.file.attrs["num_samples_received"] = self.sample_count
+            self.file.attrs["num_safe_episodes"] = self.safe_episode_count
+            self.file.attrs["num_unsafe_episodes"] = self.unsafe_episode_count
+            self.file.attrs["max_episodes"] = self.max_episodes
+            self.file.attrs["target_unsafe_ratio"] = self.unsafe_ratio
+            self.file.attrs["actual_unsafe_ratio"] = (self.unsafe_episode_count / max(self.episode_count, 1))
 
             # HDF5 flush => file write
             self.file.flush()

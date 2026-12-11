@@ -18,7 +18,7 @@ agent:
 
 # Initial-condition dataset collection
 collection:
-  capacity: 56000
+  capacity: 64000
   max_timestep: 64000
   persistent_risk_steps: 5
   risk_threshold: -0.1
