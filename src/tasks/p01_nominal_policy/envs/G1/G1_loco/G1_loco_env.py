@@ -250,7 +250,7 @@ class G1LocoEnv(G1BaseEnv):
 
         joint_deviation_penalty_hip_xz = -torch.sum(torch.abs(self.joint_deviations[:, self.hip_xz_joint_ids]), dim=-1)
         joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1) 
-        joint_deviation_swing_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.5)
+        joint_deviation_swing_penalty_arm = -torch.sum(torch.square(self.joint_deviations[:, self.swing_arm_joint_ids]), dim=1) * torch.exp(-torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1) / 0.5)
 
         contact_force_penalty = -torch.sum(self.contact_force[:, self.denied_collision_link_ids], dim=-1)
         ang_vel_xy_penalty = -torch.sum(torch.square(self.root_ang_vel_b[:, :2]), dim=1)
@@ -301,8 +301,8 @@ class G1LocoEnv(G1BaseEnv):
             + self.cfg.p_limits * joint_limit_penalty_arm
             + self.cfg.p_joint_torque_limit * joint_torque_limit_penalty_arm
             + self.cfg.p_joint_torque * joint_torque_penalty_arm
-            + self.cfg.p_joint_vel * joint_vel_penalty_arm
-            + self.cfg.p_joint_acc * joint_acc_penalty_arm
+            + 50*self.cfg.p_joint_vel * joint_vel_penalty_arm
+            + 50*self.cfg.p_joint_acc * joint_acc_penalty_arm
             + self.cfg.p_action_rate * action_rate_penalty_arm
             + self.cfg.p_cam_xy * cam_xy_penalty
             + self.cfg.r_cam_z * cam_z_reward

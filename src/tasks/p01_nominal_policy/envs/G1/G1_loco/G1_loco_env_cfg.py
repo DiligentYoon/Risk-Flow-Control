@@ -50,8 +50,8 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     p_ang_vel_xy: float = 2.0
     p_joint_torque: float = 5.0e-5
     p_joint_torque_limit: float = 5.0e-4
-    p_joint_vel: float = 5.0e-6
-    p_joint_acc: float = 5.0e-8
+    p_joint_vel: float = 5.0e-3
+    p_joint_acc: float = 5.0e-7
 
     p_limits: float = 10.0
     p_deviation_swing: float = 1.0
@@ -64,7 +64,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     target_height = 0.78
 
     # ===== Gait guidance ===== #
-    time_period = 0.45
+    time_period = 0.5
 
     ## ============== Self collision =============== ##
     allowed_collision_bodies = [
@@ -82,15 +82,15 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
                 start_value=2.0,
                 end_value=5.0,
                 schedule="linear",
-                schedule_kwargs={"warmup": 0.4, "endup": 0.6},
+                schedule_kwargs={"warmup": 0.4, "endup": 0.7},
             ),
             CurriculumParamCfg(
                 name="swing_deviation_weight",
                 attr_path="cfg/p_deviation_swing",
-                start_value=0.5,
-                end_value=3.0,
+                start_value=1.0,
+                end_value=4.0,
                 schedule="linear",
-                schedule_kwargs={"warmup": 0.4, "endup": 0.6},
+                schedule_kwargs={"warmup": 0.4, "endup": 0.7},
             ),
             CurriculumParamCfg(
                 name="cam_weight",
@@ -98,7 +98,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
                 start_value=0.01,
                 end_value=0.05,
                 schedule="linear",
-                schedule_kwargs={"warmup": 0.4, "endup": 0.6},
+                schedule_kwargs={"warmup": 0.4, "endup": 0.7},
             ),
             CurriculumParamCfg(
                 name="ang_vel_weight",
@@ -106,7 +106,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
                 start_value=0.5,
                 end_value=4.0,
                 schedule="linear",
-                schedule_kwargs={"warmup": 0.4, "endup": 0.6},
+                schedule_kwargs={"warmup": 0.4, "endup": 0.7},
             ),
         ]
     )
@@ -115,12 +115,12 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     commands: UniformVelocityCommandCfg = UniformVelocityCommandCfg(
         asset_name="robot",
         resampling_time_range=(3.0, 4.0),
-        prob_standing_envs=0.0,
+        prob_standing_envs=0.1,
         prob_heading_envs=0.0,
         heading_command=False,
         heading_control_stiffness=0.0,
         ranges=UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=(0.0, 2.0),
+            lin_vel_x=(0.0, 1.5),
             lin_vel_y=(0.0, 0.0),
             ang_vel_z=(-1.0, 1.0),
         ),
@@ -156,7 +156,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
 class G1LocoPlayEnvCfg(G1LocoEnvCfg):
     def __post_init__(self):
         super().__post_init__()
-
+        self.episode_length_s = 30.0
         self.viewer = ViewerCfg(
             origin_type="asset_root",
             asset_name="robot",
