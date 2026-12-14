@@ -301,8 +301,8 @@ class G1LocoEnv(G1BaseEnv):
             + self.cfg.p_limits * joint_limit_penalty_arm
             + self.cfg.p_joint_torque_limit * joint_torque_limit_penalty_arm
             + self.cfg.p_joint_torque * joint_torque_penalty_arm
-            + 50*self.cfg.p_joint_vel * joint_vel_penalty_arm
-            + 50*self.cfg.p_joint_acc * joint_acc_penalty_arm
+            + 10*self.cfg.p_joint_vel * joint_vel_penalty_arm
+            + 10*self.cfg.p_joint_acc * joint_acc_penalty_arm
             + self.cfg.p_action_rate * action_rate_penalty_arm
             + self.cfg.p_cam_xy * cam_xy_penalty
             + self.cfg.r_cam_z * cam_z_reward

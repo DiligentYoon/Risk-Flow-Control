@@ -21,7 +21,7 @@ from isaaclab.markers.config import FRAME_MARKER_CFG
 from lib.env.env_cfg import EnvCfg
 from lib.domain_randomizer import randomizer
 
-from lib.assets.robots.G1.G1_standard import G1_CFG
+from lib.assets.robots.G1.G1_23dof import G1_CFG
 
 
 @configclass
