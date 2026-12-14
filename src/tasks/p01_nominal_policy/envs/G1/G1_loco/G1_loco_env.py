@@ -140,12 +140,6 @@ class G1LocoEnv(G1BaseEnv):
         self.cfg.commands.step_dt = self.step_dt
 
     def _get_observations(self) -> dict[str, torch.Tensor]:
-        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
-        cam_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_w)
-        cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
-        cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
-        cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
-        
         if self.cfg.num_agents > 1:
             observations = {
                 "arm": torch.cat([
