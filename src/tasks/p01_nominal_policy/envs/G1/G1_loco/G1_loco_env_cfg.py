@@ -22,11 +22,12 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     ## ========== Multi Agent Setting =========== ##
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 11, "leg": 12}
-    observation_space = {"arm": 53, "leg": 53}
+    observation_space = {"arm": 47, "leg": 50}
     state_space = {"arm": 90, "leg": 90}
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
+    # history_length = 5
 
     ## ========== Single Agent Setting ========== ##
     # action_space = 23
