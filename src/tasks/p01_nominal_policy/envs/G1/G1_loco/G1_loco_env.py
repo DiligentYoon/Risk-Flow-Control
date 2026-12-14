@@ -149,44 +149,39 @@ class G1LocoEnv(G1BaseEnv):
         if self.cfg.num_agents > 1:
             observations = {
                 "arm": torch.cat([
-                    self._robot.data.root_lin_vel_b,
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     self.commands.command_b,
-                    # cam_mixed,
-                    # cam_des_mixed,
                     self.phase_sin.unsqueeze(-1),
                     self.phase_cos.unsqueeze(-1),
                     self._robot.data.joint_pos[:, self.total_arm_joint_ids] - self._robot.data.default_joint_pos[:, self.total_arm_joint_ids],
                     self._robot.data.joint_vel[:, self.total_arm_joint_ids],
                     self.prev_actions["arm"],
+                    self.obs_history_buf["arm"].buffer.flatten(1),
                 ], dim=-1),
                 "leg": torch.cat([
-                    self._robot.data.root_lin_vel_b,
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
                     self.commands.command_b,
-                    # cam_mixed,
                     self.phase_sin.unsqueeze(-1),
                     self.phase_cos.unsqueeze(-1),
                     self._robot.data.joint_pos[:, self.total_leg_joint_ids] - self._robot.data.default_joint_pos[:, self.total_leg_joint_ids],
                     self._robot.data.joint_vel[:, self.total_leg_joint_ids],
                     self.prev_actions["leg"],
+                    self.obs_history_buf["leg"].buffer.flatten(1),
                 ], dim=-1),
             }
         else:
             observations = torch.cat([
-                self._robot.data.root_lin_vel_b,
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
                 self.commands.command_b,
-                # cam_mixed,
-                # cam_des_mixed,
                 self.phase_sin.unsqueeze(-1),
                 self.phase_cos.unsqueeze(-1),
                 self._robot.data.joint_pos - self._robot.data.default_joint_pos,
                 self._robot.data.joint_vel,
                 self.prev_actions,
+                self.obs_history_buf.buffer.flatten(1),
             ], dim=-1)
 
         return observations
@@ -197,32 +192,37 @@ class G1LocoEnv(G1BaseEnv):
         cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
         cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
         cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
+        
+        total_joint_ids = self.total_leg_joint_ids + self.total_arm_joint_ids
+        shared_states = torch.cat([
+            self._robot.data.root_pos_w[:, 2:3],
+            self._robot.data.root_lin_vel_b,
+            self._robot.data.root_ang_vel_b,
+            self._robot.data.projected_gravity_b,
+            self.commands.command_b,
+            cam_mixed,
+            cam_des_mixed,
+            self.phase_sin.unsqueeze(-1),
+            self.phase_cos.unsqueeze(-1),
+            self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
+            self._robot.data.joint_vel[:, total_joint_ids],
+        ], dim=-1)
 
         if self.cfg.num_agents > 1:
-            total_joint_ids = self.total_leg_joint_ids + self.total_arm_joint_ids
-
-            shared_states = torch.cat([
-                self._robot.data.root_pos_w[:, 2:3],
-                self._robot.data.root_lin_vel_b,
-                self._robot.data.root_ang_vel_b,
-                self._robot.data.projected_gravity_b,
-                self.commands.command_b,
-                cam_mixed,
-                cam_des_mixed,
-                self.phase_sin.unsqueeze(-1),
-                self.phase_cos.unsqueeze(-1),
-                self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
-                self._robot.data.joint_vel[:, total_joint_ids],
-                self.prev_actions["leg"],
-                self.prev_actions["arm"],
-            ], dim=-1)
-
             states = {
-                "arm": shared_states,
-                "leg": shared_states,
+                "arm": torch.cat([shared_states, 
+                                  self.prev_actions["leg"], 
+                                  self.prev_actions["arm"], 
+                                  self.state_history_buf["arm"].buffer.flatten(1)], dim=-1),
+                "leg": torch.cat([shared_states, 
+                                  self.prev_actions["leg"], 
+                                  self.prev_actions["arm"], 
+                                  self.state_history_buf["leg"].buffer.flatten(1)], dim=-1),
             }
         else:
-            states = None
+            states = torch.cat([shared_states, 
+                                self.prev_actions, 
+                                self.state_history_buf.buffer.flatten(1)], dim=-1)
 
         return states
 
@@ -301,8 +301,8 @@ class G1LocoEnv(G1BaseEnv):
             + self.cfg.p_limits * joint_limit_penalty_arm
             + self.cfg.p_joint_torque_limit * joint_torque_limit_penalty_arm
             + self.cfg.p_joint_torque * joint_torque_penalty_arm
-            + 10*self.cfg.p_joint_vel * joint_vel_penalty_arm
-            + 10*self.cfg.p_joint_acc * joint_acc_penalty_arm
+            + 20*self.cfg.p_joint_vel * joint_vel_penalty_arm
+            + 20*self.cfg.p_joint_acc * joint_acc_penalty_arm
             + self.cfg.p_action_rate * action_rate_penalty_arm
             + self.cfg.p_cam_xy * cam_xy_penalty
             + self.cfg.r_cam_z * cam_z_reward

@@ -8,6 +8,7 @@ from isaaclab.markers.config import BLUE_ARROW_X_MARKER_CFG, GREEN_ARROW_X_MARKE
 from lib.curriculum.curriculum_cfg import CurriculumManagerCfg, CurriculumParamCfg
 from lib.domain_randomizer.commander import UniformVelocityCommandCfg
 from lib.utils.plot_utils import PNGSavePlotter
+from lib.domain_randomizer.noise_model import build_multi_agent_noise_uniform_vector
 
 from ..G1_base_env_cfg import G1BaseEnvCfg
 
@@ -16,18 +17,18 @@ from ..G1_base_env_cfg import G1BaseEnvCfg
 class G1LocoEnvCfg(G1BaseEnvCfg):
     ## ==================== Environment parameters ==================== ##
     episode_length_s = 10.0
-    sim_dt = 0.005
-    decimation = 4
+    sim_dt = 0.002
+    decimation = 5
 
     ## ========== Multi Agent Setting =========== ##
+    history_length = 5
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 11, "leg": 12}
-    observation_space = {"arm": 47, "leg": 50}
-    state_space = {"arm": 90, "leg": 90}
+    observation_space = {"arm": 264, "leg": 282} # (44*6, 47*6)
+    state_space = {"arm": 540, "leg": 540} # 90*6
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
-    # history_length = 5
 
     ## ========== Single Agent Setting ========== ##
     # action_space = 23
@@ -75,6 +76,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
         "right_ankle_roll_link",
     ]
 
+    ## ============== Curriculum =============== ##
     curriculum = CurriculumManagerCfg(
         params=[
             CurriculumParamCfg(
@@ -112,7 +114,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
         ]
     )
 
-    # Commander
+    ## ============== Commander =============== ##
     commands: UniformVelocityCommandCfg = UniformVelocityCommandCfg(
         asset_name="robot",
         resampling_time_range=(3.0, 4.0),
@@ -127,7 +129,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
         ),
     )
 
-    # visualization
+    ## ============== Visualization =============== ##
     goal_vel_visualizer_cfg: VisualizationMarkersCfg = GREEN_ARROW_X_MARKER_CFG.replace(
         prim_path="/Visuals/Command/velocity_goal"
     )
@@ -149,14 +151,57 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     goal_ang_vel_visualizer_cfg.markers["arrow"].scale = (0.3, 0.3, 0.3)
     current_ang_vel_visualizer_cfg.markers["arrow"].scale = (0.3, 0.3, 0.3)
 
+    ## ============== Lazy init =============== ##
     def __post_init__(self):
         super().__post_init__()
+        self.sim.dt = self.sim_dt
+        self.sim.render_interval = self.decimation
+
+        if self.num_agents > 1:
+            shared_noise_groups = {
+                "base_ang_vel":   {"dim": 3, "min": -0.2,  "max": 0.2},
+                "gravity_vector": {"dim": 3, "min": -0.05, "max": 0.05},
+                "command":        {"dim": 3, "min": 0.0,   "max": 0.0},
+                "phase":          {"dim": 2, "min": 0.0,   "max": 0.0},
+            }
+
+            agent_noise_groups = {}
+            for agent in self.possible_agents:
+                num_joints = self.action_space[agent]
+
+                groups = {
+                    "base_ang_vel":     None,
+                    "gravity_vector":   None,
+                    "command":          None,
+                    "phase":            None,
+                    "joint_pos": {"dim": num_joints, "min": -0.01, "max": 0.01},
+                    "joint_vel": {"dim": num_joints, "min": -1.0, "max": 1.0},
+                    "previous_actions": {"dim": num_joints, "min": 0.0, "max": 0.0},
+                }
+
+                if self.history_length > 0:
+                    current_info_dim = sum(shared_noise_groups[name]["dim"] if spec is None else spec["dim"] for name, spec in groups.items())
+                    groups["hist_info"] = {"dim": self.history_length * current_info_dim, "min": 0.0, "max": 0.0}
+
+                agent_noise_groups[agent] = groups
+
+            self.observation_noise_type = "uniform"
+            self.observation_noise_params = build_multi_agent_noise_uniform_vector(shared_groups=shared_noise_groups,
+                                                                                   agent_groups=agent_noise_groups,
+                                                                                   operation="add")
+
+            # Validate noise layout dimensions
+            for agent in self.possible_agents:
+                assert (self.observation_noise_params["layouts"][agent]["dim"] == self.observation_space[agent]), f"{agent}: Noise layout dimension mismatch"
 
 
 @configclass
 class G1LocoPlayEnvCfg(G1LocoEnvCfg):
     def __post_init__(self):
         super().__post_init__()
+        self.observation_noise_type = None
+        self.observation_noise_params = None
+
         self.episode_length_s = 30.0
         self.viewer = ViewerCfg(
             origin_type="asset_root",
