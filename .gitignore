@@ -53,6 +53,12 @@ docker/artifacts/
 **/*.md
 !README.md
 !CLAUDE.md
+# Research Harness documents (anchored; Markdown only)
+!/AGENTS.md
+!/research/*.md
+!/research/math/*.md
+!/experiments/*.md
+!/experiments/notes/*.md
 
 # Doc Outputs
 **/docs/_build/*

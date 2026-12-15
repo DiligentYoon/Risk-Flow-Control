@@ -80,8 +80,8 @@ class G1BaseEnvCfg(EnvCfg):
     # Environment
     episode_length_s = 20.0
     action_scale_factor = 1.0
-    sim_dt = 0.005
-    decimation = 4
+    sim_dt = 0.002
+    decimation = 5
     action_space = 0
     observation_space = 0
     state_space = 0

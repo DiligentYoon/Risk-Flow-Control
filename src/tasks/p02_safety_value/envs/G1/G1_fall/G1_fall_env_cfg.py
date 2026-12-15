@@ -19,8 +19,8 @@ from ..G1_base_env_cfg import G1BaseEnvCfg
 class G1FallEnvCfg(G1BaseEnvCfg):
     ## ==================== Environment parameters ==================== ##
     episode_length_s = 10.0
-    sim_dt = 0.005
-    decimation = 4
+    sim_dt = 0.002
+    decimation = 5
 
     ## ========== Multi Agent Setting =========== ##
     possible_agents = ["arm", "leg"]

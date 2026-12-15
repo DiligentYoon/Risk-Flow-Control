@@ -1,0 +1,32 @@
+{
+  "isaaclab_repo_version": "2.3.2",
+  "distributions": {
+    "isaacsim": "5.1.0.0",
+    "isaaclab": "0.54.2",
+    "isaaclab_rl": "0.4.7",
+    "isaaclab_tasks": "0.11.12",
+    "rsl-rl-lib": "3.1.2",
+    "torch": "2.7.0+cu128",
+    "numpy": "1.26.0",
+    "gymnasium": "1.2.1"
+  },
+  "quaternion_order": "wxyz",
+  "note": "Recorded 2026-12-14 from the local isaaclab conda env (docs/DEPENDENCY_INVENTORY.md). Edit per project; never upgrade Isaac Lab for harness compatibility.",
+  "control": {
+    "robot": "G1",
+    "stages": [
+      "p01_nominal_policy",
+      "p02_safety_value",
+      "p03_safe_policy"
+    ],
+    "physics_dt": 0.002,
+    "physics_hz": 500,
+    "decimation": 5,
+    "policy_dt": 0.01,
+    "policy_hz": 100,
+    "note": "Researcher-fixed common timing for G1 P01/P02/P03 and the G1 deployment (D-028). Time-dependent parameters: Stage B."
+  },
+  "dependencies": {
+    "AISL-RL": "git submodule; user-managed trusted dependency; protected runs require HEAD == gitlink and a clean checkout (D-027)"
+  }
+}
