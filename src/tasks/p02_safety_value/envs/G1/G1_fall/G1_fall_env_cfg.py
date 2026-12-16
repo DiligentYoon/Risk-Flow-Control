@@ -9,7 +9,8 @@ from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.markers.config import BLUE_ARROW_X_MARKER_CFG, GREEN_ARROW_X_MARKER_CFG
 
 from lib.domain_randomizer.commander import UniformVelocityCommandCfg
-from lib.utils.plot_utils import CapturabilityPlotter, PNGSavePlotter
+from lib.utils.plot_utils import PNGSavePlotter
+from lib.domain_randomizer.noise_model import build_multi_agent_noise_uniform_vector
 
 from .mdp.randomizer import push_and_log
 
@@ -18,15 +19,16 @@ from ..G1_base_env_cfg import G1BaseEnvCfg
 @configclass
 class G1FallEnvCfg(G1BaseEnvCfg):
     ## ==================== Environment parameters ==================== ##
-    episode_length_s = 10.0
+    episode_length_s = 12.0
     sim_dt = 0.002
     decimation = 5
 
     ## ========== Multi Agent Setting =========== ##
+    history_length = 5
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 11, "leg": 12}
-    observation_space = {"arm": 53, "leg": 53}
-    state_space = {"arm": 90, "leg": 90}
+    observation_space = {"arm": 264, "leg": 282} # (44*6, 47*6)
+    state_space = {"arm": 540, "leg": 540} # 90*6
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
@@ -38,10 +40,11 @@ class G1FallEnvCfg(G1BaseEnvCfg):
     # action_scale_factor = 0.5
 
     # ===== Gait guidance ===== #
-    time_period = 0.45
+    time_period = 0.5
 
     # === safety value config === #
-    safety_state_space = 57
+    safety_history_length = 5
+    safety_state_space = 312 # 52*6
 
     termination_height  = 0.3
     phi_max = 3.14/4
@@ -63,7 +66,7 @@ class G1FallEnvCfg(G1BaseEnvCfg):
         heading_command=False,
         heading_control_stiffness=0.0,
         ranges=UniformVelocityCommandCfg.Ranges(
-            lin_vel_x=(0.0, 2.0),
+            lin_vel_x=(0.0, 1.5),
             lin_vel_y=(0.0, 0.0),
             ang_vel_z=(-1.0, 1.0),
         ),
@@ -93,6 +96,45 @@ class G1FallEnvCfg(G1BaseEnvCfg):
 
     def __post_init__(self):
         super().__post_init__()
+        self.sim.dt = self.sim_dt
+        self.sim.render_interval = self.decimation
+
+        # if self.num_agents > 1:
+        #     shared_noise_groups = {
+        #         "base_ang_vel":   {"dim": 3, "min": -0.2,  "max": 0.2},
+        #         "gravity_vector": {"dim": 3, "min": -0.05, "max": 0.05},
+        #         "command":        {"dim": 3, "min": 0.0,   "max": 0.0},
+        #         "phase":          {"dim": 2, "min": 0.0,   "max": 0.0},
+        #     }
+
+        #     agent_noise_groups = {}
+        #     for agent in self.possible_agents:
+        #         num_joints = self.action_space[agent]
+
+        #         groups = {
+        #             "base_ang_vel":     None,
+        #             "gravity_vector":   None,
+        #             "command":          None,
+        #             "phase":            None,
+        #             "joint_pos": {"dim": num_joints, "min": -0.01, "max": 0.01},
+        #             "joint_vel": {"dim": num_joints, "min": -1.0, "max": 1.0},
+        #             "previous_actions": {"dim": num_joints, "min": 0.0, "max": 0.0},
+        #         }
+
+        #         if self.history_length > 0:
+        #             current_info_dim = sum(shared_noise_groups[name]["dim"] if spec is None else spec["dim"] for name, spec in groups.items())
+        #             groups["hist_info"] = {"dim": self.history_length * current_info_dim, "min": 0.0, "max": 0.0}
+
+        #         agent_noise_groups[agent] = groups
+
+        #     self.observation_noise_type = "uniform"
+        #     self.observation_noise_params = build_multi_agent_noise_uniform_vector(shared_groups=shared_noise_groups,
+        #                                                                            agent_groups=agent_noise_groups,
+        #                                                                            operation="add")
+
+        #     # Validate noise layout dimensions
+        #     for agent in self.possible_agents:
+        #         assert (self.observation_noise_params["layouts"][agent]["dim"] == self.observation_space[agent]), f"{agent}: Noise layout dimension mismatch"
 
         self.events.push_robot = EventTerm(
             func=push_and_log,
@@ -115,18 +157,20 @@ class G1FallEnvCfg(G1BaseEnvCfg):
 class G1FallPlayEnvCfg(G1FallEnvCfg):
     def __post_init__(self):
         super().__post_init__()
+        self.observation_noise_type = None
+        self.observation_noise_params = None
 
         # curriculum
         self.curriculum = None
 
         # viewer
-        self.viewer = ViewerCfg(
-            origin_type="asset_root",
-            asset_name="robot",
-            env_index=0,
-            eye=(0.0, 3.0, 0.5),
-            lookat=(0.0, 0.0, 0.0)
-        )
+        # self.viewer = ViewerCfg(
+        #     origin_type="asset_root",
+        #     asset_name="robot",
+        #     env_index=0,
+        #     eye=(0.0, 3.0, 0.5),
+        #     lookat=(0.0, 0.0, 0.0)
+        # )
 
         # ==== Viz data ==== #
         self.plotter: PNGSavePlotter = PNGSavePlotter

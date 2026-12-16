@@ -18,15 +18,38 @@ from isaaclab.managers import SceneEntityCfg
 from isaaclab.markers import VisualizationMarkersCfg
 from isaaclab.markers.config import FRAME_MARKER_CFG
 
-from lib.env.env_cfg import EnvCfg
 from lib.domain_randomizer import randomizer
-
 from lib.assets.robots.G1.G1_23dof import G1_CFG
+
+from ..safe_value_env_cfg import SafeValueEnvCfg
 
 
 @configclass
 class EventCfg:
     """Configuration for events."""
+    # Startup
+    physics_material = EventTerm(
+        func=randomizer.randomize_rigid_body_material,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=".*"),
+            "static_friction_range": (0.3, 1.0),
+            "dynamic_friction_range": (0.3, 1.0),
+            "restitution_range": (0.0, 0.0),
+            "num_buckets": 64,
+        },
+    )
+
+    add_base_mass = EventTerm(
+        func=randomizer.randomize_rigid_body_mass,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
+            "mass_distribution_params": (-1.0, 3.0),
+            "operation": "add",
+        },
+    )
+    
     # Reset
     reset_base = EventTerm(
         func=randomizer.reset_root_state_uniform,
@@ -76,7 +99,7 @@ class EventCfg:
 
 
 @configclass
-class G1BaseEnvCfg(EnvCfg):
+class G1BaseEnvCfg(SafeValueEnvCfg):
     # Environment
     episode_length_s = 20.0
     action_scale_factor = 1.0

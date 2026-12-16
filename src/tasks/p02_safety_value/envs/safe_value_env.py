@@ -11,7 +11,9 @@ from typing import Any, Dict, Union
 import gymnasium as gym
 import torch
 
-from lib.domain_randomizer.noise_model import constant_noise, gaussian_noise, uniform_noise
+from isaaclab.utils.buffers.circular_buffer import CircularBuffer
+
+from lib.domain_randomizer.noise_model import apply_observation_noise
 from lib.env.env import Env
 from lib.utils.space_utils import compute_space_size, spec_to_gym_space
 
@@ -43,10 +45,11 @@ class SafeValueEnv(Env):
         super().__init__(cfg, render_mode, **kwargs)
 
         # Latest safety-network input, and the pre-reset snapshots of the true next state.
-        # `_get_observations` / `_get_safety_states` build a fresh tensor on every call, so
-        # holding references is enough -- copying into pre-allocated buffers would only add work.
         self.safety_state_buf: torch.Tensor | None = None
         self.push_event_buf = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        # safety history buffer
+        if self.cfg.safety_history_length > 0:
+            self.safety_history_buf = CircularBuffer(max_len=self.cfg.safety_history_length, batch_size=self.num_envs, device=self.device)
 
     """
     Properties
@@ -74,6 +77,12 @@ class SafeValueEnv(Env):
         """
         obs, states, extras = super().reset(seed=seed, options=options)
 
+        if self.cfg.safety_history_length > 0:
+            self.safety_history_buf.reset()
+
+            safety_hist_dim = int(self.cfg.safety_state_space / (1 + self.cfg.safety_history_length))
+            self.safety_history_buf.append(torch.zeros(self.num_envs, safety_hist_dim, dtype=torch.float32, device=self.device))
+        
         self.safety_state_buf = self._get_safety_states()
         self.safety_value_buf = self._get_safety_values()
         self.push_event_buf.zero_()
@@ -103,7 +112,26 @@ class SafeValueEnv(Env):
                 action[k] = action[k].to(self.device)
         else:
             action = action.to(self.device)
-        action = self._apply_action_noise(action)
+
+        # add data to history buffer
+        if self.cfg.history_length > 0:
+            if self.cfg.num_agents > 1:
+                for uid in self.cfg.possible_agents:
+                    obs_hist_dim = int(self.cfg.observation_space[uid] / (1+self.cfg.history_length))
+                    state_hist_dim = int(self.cfg.state_space[uid] / (1+self.cfg.history_length))
+
+                    self.obs_history_buf[uid].append(self.obs_buf[uid][:, :obs_hist_dim])
+                    self.state_history_buf[uid].append(self.state_buf[uid][:, :state_hist_dim])
+            else:
+                obs_hist_dim = int(self.cfg.observation_space / (1+self.cfg.history_length))
+                state_hist_dim = int(self.cfg.state_space / (1+self.cfg.history_length))
+
+                self.obs_history_buf.append(self.obs_buf[:, :obs_hist_dim])
+                self.state_history_buf.append(self.state_buf[:, :state_hist_dim])
+
+        if self.cfg.safety_history_length > 0:
+            safety_hist_dim = int(self.cfg.safety_state_space / (1 + self.cfg.history_length))
+            self.safety_history_buf.append(self.safety_state_buf[:, :safety_hist_dim])
 
         # process actions
         self._pre_physics_step(action)
@@ -163,10 +191,17 @@ class SafeValueEnv(Env):
 
         # update observations
         # note: no noise is applied to the state space nor to the safety states
-        self.obs_buf = self._apply_observation_noise(self._get_observations())
+        self.obs_buf = self._get_observations()
         self.state_buf = self._get_states()
         self.safety_state_buf = self._get_safety_states()
         self.safety_value_buf = self._get_safety_values()
+
+        # add observation noise
+        # note: we apply no noise to the state space (since it is used for critic networks)
+        if self.cfg.observation_noise_type:
+            self.obs_buf = apply_observation_noise(self.obs_buf, 
+                                                    self.cfg.observation_noise_type, 
+                                                    **self.cfg.observation_noise_params)
 
         # update viz data
         if self.cfg.viz_data is not None:
@@ -189,6 +224,13 @@ class SafeValueEnv(Env):
             final_push_event_buf,
             extras,
         )
+
+    def _reset_idx(self, env_ids):
+        super()._reset_idx(env_ids)
+
+        if self.cfg.safety_history_length > 0:
+            self.safety_history_buf.reset(env_ids)
+            self.safety_history_buf._num_pushes[env_ids] = 1
 
     """
     Implementation specific.
@@ -247,27 +289,3 @@ class SafeValueEnv(Env):
         self.push_event_buf.zero_()
 
         return final_states, final_safety_state_buf, final_safety_value_buf, final_push_event_buf
-
-    def _apply_action_noise(self, action: torch.Tensor) -> torch.Tensor:
-        """Apply the configured noise model to the actions."""
-        if not self.cfg.action_noise_type:
-            return action
-        if self.cfg.action_noise_type == "gaussian":
-            return gaussian_noise(action, **self.cfg.action_noise_params)
-        if self.cfg.action_noise_type == "uniform":
-            return uniform_noise(action, **self.cfg.action_noise_params)
-        if self.cfg.action_noise_type == "constant":
-            return constant_noise(action, **self.cfg.action_noise_params)
-        raise RuntimeError(f"Unknown action noise type: {self.cfg.action_noise_type}")
-
-    def _apply_observation_noise(self, obs: torch.Tensor) -> torch.Tensor:
-        """Apply the configured noise model to the observations."""
-        if not self.cfg.observation_noise_type:
-            return obs
-        if self.cfg.observation_noise_type == "gaussian":
-            return gaussian_noise(obs, **self.cfg.observation_noise_params)
-        if self.cfg.observation_noise_type == "uniform":
-            return uniform_noise(obs, **self.cfg.observation_noise_params)
-        if self.cfg.observation_noise_type == "constant":
-            return constant_noise(obs, **self.cfg.observation_noise_params)
-        raise RuntimeError(f"Unknown observation noise type: {self.cfg.observation_noise_type}")

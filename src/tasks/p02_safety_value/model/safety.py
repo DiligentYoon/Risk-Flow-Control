@@ -16,9 +16,9 @@ class SafetyCritic(Model):
         self.critic_standardizer = RunningMeanStd(shape=self.num_states, device=device)
 
         # Backbone
-        self.net = nn.Sequential(nn.Linear(self.num_states, 256),
+        self.net = nn.Sequential(nn.Linear(self.num_states, 512),
                                  nn.ELU(),
-                                 nn.Linear(256, 256),
+                                 nn.Linear(512, 256),
                                  nn.ELU(),
                                  nn.Linear(256, 1))
 

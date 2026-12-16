@@ -17,3 +17,6 @@ class SafeValueEnvCfg(EnvCfg):
 
     safety_state_space: SpaceType = MISSING
     """Safety-state space definition."""
+
+    safety_history_length: int = 0
+    """Safety history buffer length"""
