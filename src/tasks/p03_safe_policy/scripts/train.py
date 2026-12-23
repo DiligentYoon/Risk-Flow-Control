@@ -95,7 +95,7 @@ def main():
         args_cli.video_interval = int(cfg["train"]["timesteps"] / 5)
         video_kwargs = {
             "video_folder": os.path.join(log_dir, "videos", "train"),
-            "step_trigger": lambda step: step % args_cli.video_interval == 0,
+            "step_trigger": lambda step: (step % args_cli.video_interval == 0 and 0 < step < cfg["train"]["timesteps"]),
             "video_length": args_cli.video_length,
             "disable_logger": True,
         }
@@ -243,7 +243,7 @@ def main():
             # ========================= Additional Reward & Reach-Avoid Analysis ============================ #
             # safety value-based reward
             next_pred_safety_value = pred_agent.predict(final_safety_states)
-            delta_anchor_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
+            delta_anchor_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-2, max=2)
             pred_error_penalty = -torch.abs(next_pred_safety_value - final_safety_values)
 
             # add safety value-based reward
@@ -454,7 +454,7 @@ def main():
             t1_rollout = time.time()
 
         # Checkpoint save
-        if timestep % checkpoint_interval == 0:
+        if (timestep % checkpoint_interval == 0):
             checkpoint_path = os.path.join(log_dir, f"agent_{timestep}.pt")
             checkpoint_path_onnx = os.path.join(log_dir, f"agent_{timestep}.onnx") if not multi_agent else None
             agent.save(checkpoint_path, path_onnx=checkpoint_path_onnx)

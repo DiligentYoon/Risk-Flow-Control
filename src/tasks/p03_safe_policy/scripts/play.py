@@ -273,21 +273,17 @@ def main():
             current_pred_safety_value = pred_agent.predict(safety_states)
             next_pred_safety_value = pred_agent.predict(final_safety_states)
             delta_anchor_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
-            delta_safety_penalty =  (current_pred_safety_value - next_pred_safety_value).clamp(max=0)
             pred_error_penalty = -torch.abs(next_pred_safety_value - final_safety_values)
             # add safety value-based reward
             if multi_agent:
                 rewards = (rewards.reshape(-1, model_factory.num_agents) 
                            + env._unwrapped.cfg.r_anchor_delta_safety * delta_anchor_safety_reward
-                           + env._unwrapped.cfg.p_delta_safety * delta_safety_penalty
                            + env._unwrapped.cfg.p_pred_error * pred_error_penalty).reshape(-1, 1)
             else:
                 rewards += (env._unwrapped.cfg.r_anchor_delta_safety * delta_anchor_safety_reward
-                            + env._unwrapped.cfg.p_delta_safety * delta_safety_penalty
                             + env._unwrapped.cfg.p_pred_error * pred_error_penalty)
             # Add delta safety reward to info dict for tensorboard logging
             next_infos["reward"]["Task Reward / Common_Anchor_Delta_Safety_Reward"] = delta_anchor_safety_reward
-            next_infos["reward"]["Task Penalty / Common_Delta_Safety_Penalty"] = delta_safety_penalty
             next_infos["reward"]["Task Penalty / Common_Prediction_Error"] = pred_error_penalty
 
             # reach value

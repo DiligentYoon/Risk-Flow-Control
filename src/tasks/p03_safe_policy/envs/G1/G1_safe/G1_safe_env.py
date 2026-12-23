@@ -165,8 +165,8 @@ class G1SafeEnv(G1BaseEnv):
         lin_vel_penalty = -torch.norm(self.root_lin_vel_b, dim=-1)
 
         velocity_coeff = torch.sum(torch.square(self.root_ang_vel_b), dim=1)
-        joint_deviation_penalty_leg = -torch.sum(torch.square(self.joint_deviations[:, self.total_leg_joint_ids]), dim=-1) * torch.exp(-velocity_coeff / 0.5)
-        joint_deviation_penalty_arm = -torch.sum(torch.square(self.joint_deviations[:, self.total_arm_joint_ids]), dim=-1) * torch.exp(-velocity_coeff / 0.5)
+        joint_deviation_penalty_leg = -torch.sum(torch.abs(self.joint_deviations[:, self.total_leg_joint_ids]), dim=-1) * torch.exp(-velocity_coeff / 0.25)
+        joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.total_arm_joint_ids]), dim=-1) * torch.exp(-velocity_coeff / 0.25)
         
         joint_limit_penalty_leg = -torch.sum(self.out_of_limits_joint[:, self.total_leg_joint_ids], dim=1)
         joint_torque_limit_penalty_leg = -torch.sum(self.out_of_limits_torque[:, self.total_leg_joint_ids], dim=1)

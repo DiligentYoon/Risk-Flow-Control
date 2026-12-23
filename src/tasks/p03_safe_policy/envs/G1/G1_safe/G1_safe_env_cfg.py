@@ -48,20 +48,20 @@ class G1SafeEnvCfg(G1BaseEnvCfg):
     r_anchor_delta_safety: float = 10.0
 
     p_pred_error: float = 10.0
-    p_lin_vel: float = 1.0
-    p_ang_vel: float = 1.0
+    p_lin_vel: float = 2.0
+    p_ang_vel: float = 2.0
  
-    p_deviation_leg: float = 0.0
-    p_deviation_arm: float = 0.0
+    p_deviation_leg: float = 1.0
+    p_deviation_arm: float = 1.0
 
     p_limits: float = 10.0
-    p_joint_torque: float = 0.0
-    p_joint_torque_limit: float = 0.0
-    p_joint_vel: float = 1.0e-6
-    p_joint_acc: float = 1.0e-7
-    p_action_rate: float = 0.01
+    p_joint_torque: float = 1.0e-5
+    p_joint_torque_limit: float = 1.0e-4
+    p_joint_vel: float = 1.0e-5
+    p_joint_acc: float = 1.0e-6
+    p_action_rate: float = 0.1
     
-    p_fail: float = 200
+    p_fail: float = 0
 
 
     ## ============== Self collision =============== ##
