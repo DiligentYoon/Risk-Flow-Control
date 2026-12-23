@@ -233,13 +233,15 @@ class G1FallEnv(G1BaseEnv):
             self.extras["collection"]["prev_action"] = self.prev_actions
 
         if self.cfg.safety_history_length > 0:
-            return torch.cat([self._robot.data.root_ang_vel_b,
-                            self._robot.data.projected_gravity_b,
-                            self._robot.data.joint_pos,
-                            self._robot.data.joint_vel,
-                            self.safety_history_buf.buffer.flatten(1)], dim=-1)
+            return torch.cat([# self._robot.data.root_lin_vel_b,
+                              self._robot.data.root_ang_vel_b,
+                              self._robot.data.projected_gravity_b,
+                              self._robot.data.joint_pos,
+                              self._robot.data.joint_vel,
+                              self.safety_history_buf.buffer.flatten(1)], dim=-1)
         else:
-            return torch.cat([self._robot.data.root_ang_vel_b,
+            return torch.cat([# self._robot.data.root_lin_vel_b,
+                              self._robot.data.root_ang_vel_b,
                               self._robot.data.projected_gravity_b,
                               self._robot.data.joint_pos,
                               self._robot.data.joint_vel], dim=-1)

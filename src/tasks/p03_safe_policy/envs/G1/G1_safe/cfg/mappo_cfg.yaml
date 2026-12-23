@@ -12,7 +12,7 @@ models:
     M: 1.0
     value_thr: -0.5
     fidelity_thr: 0.1
-    continuing_target_thr: 10
+    continuing_target_thr: 20
 
   model_type: "shared"
   squashed: False
@@ -27,7 +27,7 @@ agent:
   mini_batches: 4
   discount_factor: 0.99
   lambda: 0.95
-  learning_rate: 5.0e-05
+  learning_rate: 1.0e-05
   learning_rate_scheduler: KLAdaptive
   random_timesteps: 0
   learning_starts: 0
@@ -44,8 +44,8 @@ agent:
   # for ra_ppo
   value_discount_factor: 0.99
   value_loss_scale: 1.0
-  compensator_use: True
-  normalize_compensator: True
+  compensator_use: False
+  normalize_compensator: False
   ra_discount_factor: 0.999
   ra_loss_scale: 1.0
 
@@ -63,4 +63,4 @@ agent:
     checkpoint_interval: auto
 
 train:
-  timesteps: 72000
+  timesteps: 12800

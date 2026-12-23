@@ -232,8 +232,11 @@ class G1LocoEnv(G1BaseEnv):
         tilting = torch.sum(torch.square(self.projected_gravity[:, :2]), dim=1)
         flat_rewards = torch.exp(-tilting / 0.1)
 
+        standing_mask = ((torch.norm(self.command_inputs_b[:, :2], dim=-1) < 5.0e-3) & (torch.abs(self.command_inputs_b[:, 2]) < 5.0e-3))
         diff = self.in_contact[:, 1].float() - self.in_contact[:, 0].float()
-        gait_reward = diff * self.contact_schedule
+        locomotion_reward = diff * self.contact_schedule
+        standing_reward = torch.all(self.in_contact, dim=-1).float()
+        gait_reward = torch.where(standing_mask, standing_reward, locomotion_reward)
 
         terminate_penalty = -self.reset_terminated.float()
 

@@ -14,8 +14,8 @@ parser.add_argument("--disable_fabric", type=bool, default=False, help="Disable 
 parser.add_argument("--num_envs", type=int, default=4096, help="Number of environments to simulate.")
 parser.add_argument("--task", type=str, default="G1-safe", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
-parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/1207_CAM_cooperative_mappo/Predictor/02_more_risk/2026-12-09_23-13-01/predictor.pt", help="Path to safety value network checkpoint.")
-parser.add_argument("--initial_dataset", type=str, default=None, help="Path to Risk Initial dataset.")
+parser.add_argument("--predictor_checkpoint", type=str, default="logs/g1_loco/01_cooperative_mappo/Predictor/01_no_lin_vel/2026-12-17_15-09-20/predictor.pt", help="Path to safety value network checkpoint.")
+parser.add_argument("--initial_dataset", type=str, default="logs/g1_loco/01_cooperative_mappo/Predictor/01_no_lin_vel/2026-12-17_15-09-20/collected/risk_init_dataset.pt", help="Path to Risk Initial dataset.")
 
 parser.add_argument("--algorithm",
                     type=str,
@@ -243,26 +243,33 @@ def main():
             # ========================= Additional Reward & Reach-Avoid Analysis ============================ #
             # safety value-based reward
             next_pred_safety_value = pred_agent.predict(final_safety_states)
-            delta_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
+            delta_anchor_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
             pred_error_penalty = -torch.abs(next_pred_safety_value - final_safety_values)
+
             # add safety value-based reward
             if multi_agent:
-                rewards = (rewards.reshape(-1, model_factory.num_agents) 
-                           + env._unwrapped.cfg.r_delta_safety * delta_safety_reward
+                rewards = (rewards.reshape(-1, model_factory.num_agents)
+                           + env._unwrapped.cfg.r_anchor_delta_safety * delta_anchor_safety_reward
                            + env._unwrapped.cfg.p_pred_error * pred_error_penalty).reshape(-1, 1)
             else:
-                rewards += (env._unwrapped.cfg.r_delta_safety * delta_safety_reward
+                rewards += (env._unwrapped.cfg.r_anchor_delta_safety * delta_anchor_safety_reward
                             + env._unwrapped.cfg.p_pred_error * pred_error_penalty)
             # add safety reward information to dict for tensorboard logging
-            next_infos["reward"]["Task Reward / Common_Delta_Safety_Reward"] = delta_safety_reward
+            next_infos["reward"]["Task Reward / Common_Anchor_Delta_Safety_Reward"] = delta_anchor_safety_reward
             next_infos["reward"]["Task Penalty / Common_Prediction_Error"] = pred_error_penalty
+
+            # continuous reach-avoid value
+            # prediction_error = torch.abs(next_pred_safety_value - final_safety_values)
+            # l_safety = next_pred_safety_value - target_value_thr
+            # l_fidelity = prediction_error - target_fidelity_thr
+            # l_values = torch.maximum(l_safety, l_fidelity)
 
             # reach-avoid value
             next_target_reached = (next_pred_safety_value < target_value_thr) & (torch.abs(next_pred_safety_value - final_safety_values) < target_fidelity_thr)
             continuous_target_reach = torch.where(target_reached & next_target_reached, continuous_target_reach + 1, 0)
             target_reached_mask |= continuous_target_reach >= continuing_target_thr
-            g_values = torch.where(terminated, M, -M) # failure set
             l_values = torch.where(target_reached_mask, -M,  M) # target set
+            g_values = torch.where(terminated, M, -M) # failure set
 
             # time compensation values
             comp_values.fill_(-1.0)

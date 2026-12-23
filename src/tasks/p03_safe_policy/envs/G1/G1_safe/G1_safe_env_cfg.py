@@ -21,10 +21,11 @@ class G1SafeEnvCfg(G1BaseEnvCfg):
     decimation = 5
 
     ## ========== Multi Agent Setting =========== ##
+    history_length = 5
     possible_agents = ["arm", "leg"]
     action_space = {"arm": 11, "leg": 12}
-    observation_space = {"arm": 42, "leg": 45}
-    state_space = {"arm": 79, "leg": 79}
+    observation_space = {"arm": 234, "leg": 252} # (39*6, 42*6)
+    state_space = {"arm": 510, "leg": 510} # 85*6
     num_agents = 2
     action_scale_factor = {"arm": [0.5, ()],
                            "leg": [0.5, ()]}
@@ -36,34 +37,31 @@ class G1SafeEnvCfg(G1BaseEnvCfg):
     # num_agents = 1
     # action_scale_factor = 0.5
 
-    # ===== Gait guidance ===== #
-    time_period = 0.45
-
     # === safety value config === #
-    safety_state_space = 57
+    safety_history_length = 5
+    safety_state_space = 312 # 52*6
 
     termination_height  = 0.3
     phi_max = 3.14/4
     
     # ==== Reward ===== #
-    r_delta_safety: float = 10.0
-    r_cam_z: float = 0.0
-    
+    r_anchor_delta_safety: float = 10.0
+
     p_pred_error: float = 10.0
     p_lin_vel: float = 1.0
     p_ang_vel: float = 1.0
-    p_cam_xy: float = 0.0
-    
-    p_deviation_hip: float = 2.0
-    p_deviation_arm: float = 0.01
-    p_action_rate: float = 0.1
+ 
+    p_deviation_leg: float = 0.0
+    p_deviation_arm: float = 0.0
+
     p_limits: float = 10.0
-    
-    p_joint_torque: float = 5.0e-6
-    p_joint_torque_limit: float = 5.0e-4
-    p_joint_vel: float = 5.0e-4
+    p_joint_torque: float = 0.0
+    p_joint_torque_limit: float = 0.0
+    p_joint_vel: float = 1.0e-6
     p_joint_acc: float = 1.0e-7
-    p_fail: float = 500
+    p_action_rate: float = 0.01
+    
+    p_fail: float = 200
 
 
     ## ============== Self collision =============== ##
@@ -76,55 +74,106 @@ class G1SafeEnvCfg(G1BaseEnvCfg):
 
     curriculum = CurriculumManagerCfg(
         params=[
-            CurriculumParamCfg(
-                name="arm_deviation_weight",
-                attr_path="cfg/p_deviation_arm",
-                start_value=0.01,
-                end_value=0.1,
-                schedule="linear",
-                schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.7
-                }
-            ),
-            CurriculumParamCfg(
-                name="lin_vel_weight",
-                attr_path="cfg/p_lin_vel",
-                start_value=0.5,
-                end_value=2.0,
-                schedule="linear",
-                schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.7
-                }
-            ),
-            CurriculumParamCfg(
-                name="ang_vel_weight",
-                attr_path="cfg/p_ang_vel",
-                start_value=0.5,
-                end_value=2.0,
-                schedule="linear",
-                schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.7
-                }
-            ),
-            CurriculumParamCfg(
-                name="joint_acc_weight",
-                attr_path="cfg/p_joint_acc",
-                start_value=1.0e-7,
-                end_value=1.0e-6,
-                schedule="linear",
-                schedule_kwargs={
-                    "warmup": 0.4,
-                    "endup":  0.7
-                }
-            ),
+            # CurriculumParamCfg(
+            #     name="arm_deviation_weight",
+            #     attr_path="cfg/p_deviation_arm",
+            #     start_value=0.1,
+            #     end_value=1.0,
+            #     schedule="linear",
+            #     schedule_kwargs={
+            #         "warmup": 0.4,
+            #         "endup":  0.7
+            #     }
+            # ),
+            # CurriculumParamCfg(
+            #     name="leg_deviation_weight",
+            #     attr_path="cfg/p_deviation_leg",
+            #     start_value=1.0,
+            #     end_value=1.0,
+            #     schedule="linear",
+            #     schedule_kwargs={
+            #         "warmup": 0.4,
+            #         "endup":  0.7
+            #     }
+            # ),
+            # CurriculumParamCfg(
+            #     name="lin_vel_weight",
+            #     attr_path="cfg/p_lin_vel",
+            #     start_value=0.1,
+            #     end_value=2.0,
+            #     schedule="linear",
+            #     schedule_kwargs={
+            #         "warmup": 0.4,
+            #         "endup":  0.7
+            #     }
+            # ),
+            # CurriculumParamCfg(
+            #     name="ang_vel_weight",
+            #     attr_path="cfg/p_ang_vel",
+            #     start_value=0.1,
+            #     end_value=2.0,
+            #     schedule="linear",
+            #     schedule_kwargs={
+            #         "warmup": 0.4,
+            #         "endup":  0.7
+            #     }
+            # ),
+            # CurriculumParamCfg(
+            #     name="joint_acc_weight",
+            #     attr_path="cfg/p_joint_acc",
+            #     start_value=5.0e-7,
+            #     end_value=1.0e-6,
+            #     schedule="linear",
+            #     schedule_kwargs={
+            #         "warmup": 0.4,
+            #         "endup":  0.7
+            #     }
+            # ),
         ]
     )
 
     def __post_init__(self):
         super().__post_init__()
+        self.sim.dt = self.sim_dt
+        self.sim.render_interval = self.decimation
+
+        # if self.num_agents > 1:
+        #     shared_noise_groups = {
+        #         "base_ang_vel":   {"dim": 3, "min": -0.2,  "max": 0.2},
+        #         "gravity_vector": {"dim": 3, "min": -0.05, "max": 0.05},
+        #         "command":        {"dim": 3, "min": 0.0,   "max": 0.0},
+        #         "phase":          {"dim": 2, "min": 0.0,   "max": 0.0},
+        #     }
+
+        #     agent_noise_groups = {}
+        #     for agent in self.possible_agents:
+        #         num_joints = self.action_space[agent]
+
+        #         groups = {
+        #             "base_ang_vel":     None,
+        #             "gravity_vector":   None,
+        #             "command":          None,
+        #             "phase":            None,
+        #             "joint_pos": {"dim": num_joints, "min": -0.01, "max": 0.01},
+        #             "joint_vel": {"dim": num_joints, "min": -1.0, "max": 1.0},
+        #             "previous_actions": {"dim": num_joints, "min": 0.0, "max": 0.0},
+        #         }
+
+        #         if self.history_length > 0:
+        #             current_info_dim = sum(shared_noise_groups[name]["dim"] if spec is None else spec["dim"] for name, spec in groups.items())
+        #             groups["hist_info"] = {"dim": self.history_length * current_info_dim, "min": 0.0, "max": 0.0}
+
+        #         agent_noise_groups[agent] = groups
+
+        #     self.observation_noise_type = "uniform"
+        #     self.observation_noise_params = build_multi_agent_noise_uniform_vector(shared_groups=shared_noise_groups,
+        #                                                                            agent_groups=agent_noise_groups,
+        #                                                                            operation="add")
+
+        #     # Validate noise layout dimensions
+        #     for agent in self.possible_agents:
+        #         assert (self.observation_noise_params["layouts"][agent]["dim"] == self.observation_space[agent]), f"{agent}: Noise layout dimension mismatch"
+
         self.events.push_robot = None
         self.events.reset_robot_joints = None
         self.events.reset_base = EventTerm(
@@ -141,7 +190,9 @@ class G1SafeEnvCfg(G1BaseEnvCfg):
 class G1SafePlayEnvCfg(G1SafeEnvCfg):
     def __post_init__(self):
         super().__post_init__()
-
+        self.observation_noise_type = None
+        self.observation_noise_params = None
+        
         # curriculum
         self.curriculum = None
 

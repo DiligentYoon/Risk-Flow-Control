@@ -14,21 +14,21 @@ from lib.model.model import Model
 
 
 class SharedBackbone(Model):
-    def __init__(self, in_dim, d_arm=128, d_leg=128):
+    def __init__(self, in_dim, hidden_dim=256, d_arm=128, d_leg=128):
         super().__init__()
 
         self.d_arm = d_arm
         self.d_leg = d_leg
 
-        self.shared = nn.Sequential(nn.Linear(in_dim, 128), 
+        self.shared = nn.Sequential(nn.Linear(in_dim, hidden_dim), 
                                     nn.ELU(),
-                                    nn.Linear(128, 128), 
+                                    nn.Linear(hidden_dim, hidden_dim), 
                                     nn.ELU())
         
-        self.head_arm = nn.Sequential(nn.Linear(128, d_arm), 
+        self.head_arm = nn.Sequential(nn.Linear(hidden_dim, d_arm), 
                                       nn.ELU())
         
-        self.head_leg = nn.Sequential(nn.Linear(128, d_leg), 
+        self.head_leg = nn.Sequential(nn.Linear(hidden_dim, d_leg), 
                                       nn.ELU())
 
     def forward(self, x):
@@ -105,6 +105,24 @@ class ReachAvoidSharedActor(Model):
 
         self.init_weights()
         self.init_biases(val=0)
+
+    def compute_mean(self, observations):
+        # Local encoding
+        z_arm = self.encoder["arm"](observations["arm"])
+        z_leg = self.encoder["leg"](observations["leg"])
+
+        # Shared context
+        x_shared = torch.cat([z_arm, z_leg], dim=-1)
+        h_arm, h_leg = self.shared_backbone(x_shared)
+
+        # Local information + shared context
+        x_arm = torch.cat([z_arm, h_arm], dim=-1)
+        x_leg = torch.cat([z_leg, h_leg], dim=-1)
+
+        return {
+            "arm": self.head["arm"](x_arm),
+            "leg": self.head["leg"](x_leg),
+        }
 
     def forward(self, 
                 observations: torch.Tensor | dict[str, torch.Tensor],
@@ -210,19 +228,22 @@ class ReachAvoidActor(Model):
         # Running mean, standard deviation standardizer
         self.actor_standardizer = RunningMeanStd(shape=self.num_observations, device=device)
 
-        self.net = nn.Sequential(nn.Linear(self.num_observations, 256),
+        self.net = nn.Sequential(nn.Linear(self.num_observations, 512),
+                                 nn.ELU(),
+                                 nn.Linear(512, 256),
                                  nn.ELU(),
                                  nn.Linear(256, 128),
                                  nn.ELU(),
-                                 nn.Linear(128, 64),
-                                 nn.ELU(),
-                                 nn.Linear(64, self.num_actions))
+                                 nn.Linear(128, self.num_actions))
 
         self.log_std_parameter = nn.Parameter(torch.zeros(self.num_actions, device=device), requires_grad=True) # State independent log std
 
         # Initialize parameters
         self.init_weights()
         self.init_biases(val=0)
+
+    def compute_mean(self, observations):
+        return self.net(observations)
 
     def forward(self, observations: torch.Tensor, taken_actions: torch.Tensor | None, deterministic: bool = False, update_rms: bool = False):
         """
@@ -297,15 +318,20 @@ class ReachAvoidCritic(Model):
         self.critic_standardizer = RunningMeanStd(shape=self.num_states, device=device)
 
         # Backbone
-        self.net = nn.Sequential(nn.Linear(self.num_states, 256),
+        self.net = nn.Sequential(nn.Linear(self.num_states, 512),
                                  nn.ELU(),
-                                 nn.Linear(256, 256),
+                                 nn.Linear(512, 256),
                                  nn.ELU(),
-                                 nn.Linear(256, 1))
+                                 nn.Linear(256, 128),
+                                 nn.ELU(),
+                                 nn.Linear(128, 1))
 
         # Initialize parameters
         self.init_weights()
         self.init_biases(val=0)
+
+    def compute_mean(self, observations):
+        return self.net(observations)
 
     def forward(self, inputs: torch.Tensor, deterministic: bool = False, update_rms: bool = False):
         standardized_input = self.critic_standardizer.standardize(inputs, update=update_rms)
@@ -327,11 +353,13 @@ class ValueCritic(Model):
         self.critic_standardizer = RunningMeanStd(shape=self.num_states, device=device)
 
         # Backbone
-        self.net = nn.Sequential(nn.Linear(self.num_states, 256),
+        self.net = nn.Sequential(nn.Linear(self.num_states, 512),
                                  nn.ELU(),
-                                 nn.Linear(256, 256),
+                                 nn.Linear(512, 256),
                                  nn.ELU(),
-                                 nn.Linear(256, 1))
+                                 nn.Linear(256, 128),
+                                 nn.ELU(),
+                                 nn.Linear(128, 1))
 
         # Initialize parameters
         self.init_weights()
@@ -357,11 +385,13 @@ class TimeCompensator(Model):
         self.standardizer = RunningMeanStd(shape=self.num_states, device=device)
 
         # Backbone
-        self.net = nn.Sequential(nn.Linear(self.num_states, 256),
+        self.net = nn.Sequential(nn.Linear(self.num_states, 512),
                                  nn.ELU(),
-                                 nn.Linear(256, 256),
+                                 nn.Linear(512, 256),
                                  nn.ELU(),
-                                 nn.Linear(256, 2)) # q_\gamma, q_{\sqrt{\gamma}}
+                                 nn.Linear(256, 128),
+                                 nn.ELU(),
+                                 nn.Linear(128, 2)) # q_\gamma, q_{\sqrt{\gamma}}
 
         # Initialize parameters
         self.init_weights()
@@ -372,3 +402,74 @@ class TimeCompensator(Model):
         expected_return = torch.sigmoid(self.net(standardized_input))
 
         return expected_return, None, None
+
+
+# ========================= Sim-to-Real Deployment Model ==========================
+class ActorInference(nn.Module):
+    """Deterministic inference wrapper for single- and multi-agent actors."""
+
+    def __init__(self, model: nn.Module, squash: bool | None = None):
+        super().__init__()
+
+        self.model = model
+        self.squash = bool(model.squash if squash is None else squash)
+
+        standardizer = model.actor_standardizer
+
+        # Multi-agent identification
+        self.is_multi_agent = isinstance(standardizer, nn.ModuleDict)
+
+        if self.is_multi_agent:
+            self.possible_agents = tuple(model.possible_agents)
+            standardizers = [standardizer[uid] for uid in self.possible_agents]
+        else:
+            self.possible_agents = ()
+            standardizers = [standardizer]
+
+        # Snapshot standardizer statistics
+        obs_mean = [rms.mean.detach().clone().flatten() for rms in standardizers]
+        obs_var = [rms.var.detach().clone().flatten() for rms in standardizers]
+
+        obs_epsilon = [torch.full_like(var, float(rms.epsilon)) for var, rms in zip(obs_var, standardizers)]
+
+        self.obs_dims = tuple(mean.numel() for mean in obs_mean)
+
+        self.register_buffer("obs_mean", torch.cat(obs_mean))
+        self.register_buffer("obs_var", torch.cat(obs_var))
+        self.register_buffer("obs_epsilon", torch.cat(obs_epsilon))
+
+    def forward(self, observations: torch.Tensor) -> torch.Tensor:
+
+        # 1. Input standardization
+        x = (observations - self.obs_mean) / torch.sqrt(self.obs_var + self.obs_epsilon)
+
+        # 2. Deterministic mean action
+        if self.is_multi_agent:
+            obs_split = torch.split(x, self.obs_dims, dim=-1)
+
+            standardized_observations = {
+                uid: obs for uid, obs in zip(self.possible_agents, obs_split)
+            }
+
+            mean_action = self.model.compute_mean(standardized_observations)
+
+            action = torch.cat([mean_action[uid] for uid in self.possible_agents], dim=-1)
+
+        else:
+            action = self.model.compute_mean(x)
+
+        # 3. Action squashing
+        if self.squash:
+            action = torch.tanh(action)
+
+        return action
+
+class ValueInference(ActorInference):
+    def __init__(self, model, squash = None):
+        super().__init__(model, squash)
+
+    def forward(self, observations: torch.Tensor) -> torch.Tensor:
+        x = (observations - self.obs_mean) / torch.sqrt(self.obs_var + self.obs_epsilon)
+        expected_return = self.model.compute_mean(x)
+
+        return expected_return

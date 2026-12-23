@@ -15,7 +15,7 @@ parser.add_argument("--disable_fabric", type=bool, default=False, help="Disable 
 parser.add_argument("--num_envs", type=int, default=1, help="Number of environments to simulate.")
 parser.add_argument("--task", type=str, default="G1-safe-play", help="Name of the task.")
 parser.add_argument("--checkpoint", type=str, default=None, help="Path to model checkpoint.")
-parser.add_argument("--predictor_checkpoint", type=str, default="logs/r1_loco/1207_CAM_cooperative_mappo/Predictor/2026-12-07_13-49-57/2026-12-07_13-56-12/predictor.pt", help="Path to safety value network checkpoint.")
+parser.add_argument("--predictor_checkpoint", type=str, default="logs/g1_loco/01_cooperative_mappo/Predictor/01_no_lin_vel/2026-12-17_15-09-20/predictor.pt", help="Path to safety value network checkpoint.")
 parser.add_argument("--initial_dataset", type=str, default=None, help="Path to Risk Initial dataset.")
 
 parser.add_argument("--algorithm",
@@ -213,6 +213,7 @@ def main():
     target_fidelity_thr = cfg["models"]["ra_value"]["fidelity_thr"]
     continuing_target_thr = cfg["models"]["ra_value"]["continuing_target_thr"]
     anchor_safety_value = pred_agent.predict(safety_states)
+    current_pred_safety_value = pred_agent.predict(safety_states)
     current_pred_compensate_gamma = torch.empty((env.num_envs, 2), dtype=torch.float32, device=env.device)
     current_pred_reach_avoid_value = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
     current_pred_compensate_factor = torch.empty_like(anchor_safety_value, dtype=torch.float32, device=env.device)
@@ -271,18 +272,22 @@ def main():
                 
             current_pred_safety_value = pred_agent.predict(safety_states)
             next_pred_safety_value = pred_agent.predict(final_safety_states)
-            delta_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
+            delta_anchor_safety_reward =  (anchor_safety_value - next_pred_safety_value).clamp(min=-1, max=1)
+            delta_safety_penalty =  (current_pred_safety_value - next_pred_safety_value).clamp(max=0)
             pred_error_penalty = -torch.abs(next_pred_safety_value - final_safety_values)
             # add safety value-based reward
             if multi_agent:
                 rewards = (rewards.reshape(-1, model_factory.num_agents) 
-                           + env._unwrapped.cfg.r_delta_safety * delta_safety_reward
+                           + env._unwrapped.cfg.r_anchor_delta_safety * delta_anchor_safety_reward
+                           + env._unwrapped.cfg.p_delta_safety * delta_safety_penalty
                            + env._unwrapped.cfg.p_pred_error * pred_error_penalty).reshape(-1, 1)
             else:
-                rewards += (env._unwrapped.cfg.r_delta_safety * delta_safety_reward
+                rewards += (env._unwrapped.cfg.r_anchor_delta_safety * delta_anchor_safety_reward
+                            + env._unwrapped.cfg.p_delta_safety * delta_safety_penalty
                             + env._unwrapped.cfg.p_pred_error * pred_error_penalty)
             # Add delta safety reward to info dict for tensorboard logging
-            next_infos["reward"]["Task Reward / Common_Delta_Safety_Reward"] = delta_safety_reward
+            next_infos["reward"]["Task Reward / Common_Anchor_Delta_Safety_Reward"] = delta_anchor_safety_reward
+            next_infos["reward"]["Task Penalty / Common_Delta_Safety_Penalty"] = delta_safety_penalty
             next_infos["reward"]["Task Penalty / Common_Prediction_Error"] = pred_error_penalty
 
             # reach value
@@ -422,6 +427,7 @@ def main():
         # update anchor value
         if finished_episodes.numel():
             anchor_safety_value[finished_episodes] = pred_agent.predict(next_safety_states[finished_episodes])
+            current_pred_safety_value[finished_episodes] = pred_agent.predict(next_safety_states[finished_episodes])
 
 
     line_header = f"Final Metrics of {args_cli.task} Task"

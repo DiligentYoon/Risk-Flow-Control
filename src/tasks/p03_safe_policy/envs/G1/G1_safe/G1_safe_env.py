@@ -8,12 +8,12 @@ from isaaclab.terrains import TerrainImporter
 from isaaclab.markers import VisualizationMarkers
 from isaaclab.utils.math import quat_apply_inverse, quat_apply, matrix_from_quat
 
-from tasks.p02_safety_value.envs.R1.R1_base_env  import R1BaseEnv
+from tasks.p02_safety_value.envs.G1.G1_base_env import G1BaseEnv
 
 from .G1_safe_env_cfg import G1SafeEnvCfg, G1SafePlayEnvCfg
 
 
-class R1SafeEnv(R1BaseEnv):
+class G1SafeEnv(G1BaseEnv):
     cfg: G1SafeEnvCfg | G1SafePlayEnvCfg
 
     def __init__(self, cfg: G1SafeEnvCfg | G1SafePlayEnvCfg, render_mode: str | None = None, **kwargs):
@@ -74,44 +74,33 @@ class R1SafeEnv(R1BaseEnv):
         light_cfg.func("/World/Light", light_cfg)
 
     def _get_observations(self) -> dict[str, torch.Tensor]:
-        _, _, cam_w, cam_des_w = self._compute_centroidal_state()
-        cam_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_w)
-        cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
-        cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
-        cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
-    
         if self.cfg.num_agents > 1:
             observations = {
                 "arm": torch.cat([
-                    self._robot.data.root_lin_vel_b,
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
-                    # cam_mixed,
-                    # cam_des_mixed,
                     self._robot.data.joint_pos[:, self.total_arm_joint_ids] - self._robot.data.default_joint_pos[:, self.total_arm_joint_ids],
                     self._robot.data.joint_vel[:, self.total_arm_joint_ids],
                     self.prev_actions["arm"],
+                    self.obs_history_buf["arm"].buffer.flatten(1),
                 ], dim=-1),
                 "leg": torch.cat([
-                    self._robot.data.root_lin_vel_b,
                     self._robot.data.root_ang_vel_b,
                     self._robot.data.projected_gravity_b,
-                    # cam_mixed,
                     self._robot.data.joint_pos[:, self.total_leg_joint_ids] - self._robot.data.default_joint_pos[:, self.total_leg_joint_ids],
                     self._robot.data.joint_vel[:, self.total_leg_joint_ids],
                     self.prev_actions["leg"],
+                    self.obs_history_buf["leg"].buffer.flatten(1),
                 ], dim=-1),
             }
         else:
             observations = torch.cat([
-                self._robot.data.root_lin_vel_b,
                 self._robot.data.root_ang_vel_b,
                 self._robot.data.projected_gravity_b,
-                # cam_mixed,
-                # cam_des_mixed,
-                self._robot.data.joint_pos,
+                self._robot.data.joint_pos - self._robot.data.default_joint_pos,
                 self._robot.data.joint_vel,
                 self.prev_actions,
+                self.obs_history_buf.buffer.flatten(1),
             ], dim=-1)
 
         return observations
@@ -122,42 +111,44 @@ class R1SafeEnv(R1BaseEnv):
         cam_des_b = quat_apply_inverse(self._robot.data.root_quat_w, cam_des_w)
         cam_mixed = torch.cat([cam_b[:, :2], cam_w[:, 2:3]], dim=-1)
         cam_des_mixed = torch.cat([cam_des_b[:, :2], cam_des_w[:, 2:3]], dim=-1)
-    
+        
         total_joint_ids = self.total_leg_joint_ids + self.total_arm_joint_ids
-
         shared_states = torch.cat([
             self._robot.data.root_pos_w[:, 2:3],
             self._robot.data.root_lin_vel_b,
             self._robot.data.root_ang_vel_b,
             self._robot.data.projected_gravity_b,
-            # cam_mixed,
-            # cam_des_mixed,
+            cam_mixed,
+            cam_des_mixed,
             self._robot.data.joint_pos[:, total_joint_ids] - self._robot.data.default_joint_pos[:, total_joint_ids],
             self._robot.data.joint_vel[:, total_joint_ids],
         ], dim=-1)
 
         if self.cfg.num_agents > 1:
-            prev_actions = torch.cat([self.prev_actions["arm"],
-                                      self.prev_actions["leg"]], dim=-1)
-            shared_states = torch.cat((shared_states, prev_actions), dim=-1)
             states = {
-                "arm": shared_states,
-                "leg": shared_states,
+                "arm": torch.cat([shared_states, 
+                                  self.prev_actions["leg"], 
+                                  self.prev_actions["arm"], 
+                                  self.state_history_buf["arm"].buffer.flatten(1)], dim=-1),
+                "leg": torch.cat([shared_states, 
+                                  self.prev_actions["leg"], 
+                                  self.prev_actions["arm"], 
+                                  self.state_history_buf["leg"].buffer.flatten(1)], dim=-1),
             }
         else:
-            prev_actions = torch.cat([self.prev_actions[:, self.total_leg_joint_ids],
-                                      self.prev_actions[:, self.total_arm_joint_ids]], dim=-1)
-            states = torch.cat((shared_states, prev_actions), dim=-1)
+            states = torch.cat([shared_states, 
+                                self.prev_actions, 
+                                self.state_history_buf.buffer.flatten(1)], dim=-1)
 
         return states
 
     def _get_safety_states(self):
 
-        return torch.cat([self._robot.data.root_lin_vel_b,
-                          self._robot.data.root_ang_vel_b,
+        return torch.cat([self._robot.data.root_ang_vel_b,
                           self._robot.data.projected_gravity_b,
                           self._robot.data.joint_pos,
-                          self._robot.data.joint_vel], dim=-1)
+                          self._robot.data.joint_vel,
+                          self.safety_history_buf.buffer.flatten(1)], dim=-1)
 
     def _get_safety_values(self):
         # safety value
@@ -170,13 +161,12 @@ class R1SafeEnv(R1BaseEnv):
     def _get_rewards(self) -> torch.Tensor:
         terminate_penalty = -self.reset_terminated.float()
         
-        ang_vel_penalty = -torch.sum(torch.square(self.root_ang_vel_b), dim=1)
-        lin_vel_penalty = -torch.sum(torch.square(self.root_lin_vel_b), dim=1)
+        ang_vel_penalty = -torch.norm(self.root_ang_vel_b, dim=-1)
+        lin_vel_penalty = -torch.norm(self.root_lin_vel_b, dim=-1)
 
         velocity_coeff = torch.sum(torch.square(self.root_ang_vel_b), dim=1)
-        # velocity_coeff = torch.sum(torch.square(self.root_ang_vel_b), dim=1) + torch.sum(torch.square(self.root_lin_vel_b), dim=1)
-        joint_deviation_penalty_hip_xz = -torch.sum(torch.abs(self.joint_deviations[:, self.hip_xz_joint_ids]), dim=-1)
-        joint_deviation_penalty_arm = -torch.sum(torch.abs(self.joint_deviations[:, self.deviation_arm_joint_ids]), dim=1) * torch.exp(-velocity_coeff / 0.25)
+        joint_deviation_penalty_leg = -torch.sum(torch.square(self.joint_deviations[:, self.total_leg_joint_ids]), dim=-1) * torch.exp(-velocity_coeff / 0.5)
+        joint_deviation_penalty_arm = -torch.sum(torch.square(self.joint_deviations[:, self.total_arm_joint_ids]), dim=-1) * torch.exp(-velocity_coeff / 0.5)
         
         joint_limit_penalty_leg = -torch.sum(self.out_of_limits_joint[:, self.total_leg_joint_ids], dim=1)
         joint_torque_limit_penalty_leg = -torch.sum(self.out_of_limits_torque[:, self.total_leg_joint_ids], dim=1)
@@ -217,7 +207,7 @@ class R1SafeEnv(R1BaseEnv):
         )
 
         leg_specific_rewards = (
-            + self.cfg.p_deviation_hip * joint_deviation_penalty_hip_xz
+            + self.cfg.p_deviation_leg * joint_deviation_penalty_leg
             + self.cfg.p_limits * joint_limit_penalty_leg
             + self.cfg.p_joint_torque_limit * joint_torque_limit_penalty_leg
             + self.cfg.p_joint_torque * joint_torque_penalty_leg
@@ -247,7 +237,7 @@ class R1SafeEnv(R1BaseEnv):
 
             "Task Penalty / Arm_Acc": joint_acc_penalty_arm,
             "Task Penalty / Arm_Action_Rate": action_rate_penalty_arm,
-            "Task Penalty / Leg_Hip_XZ_Deviation": joint_deviation_penalty_hip_xz,
+            "Task Penalty / Leg_Deviation": joint_deviation_penalty_leg,
             "Task Penalty / Leg_Joint_Limit": joint_limit_penalty_leg,
             "Task Penalty / Leg_Torque_Limit": joint_torque_limit_penalty_leg,
             "Task Penalty / Leg_Torque": joint_torque_penalty_leg,
@@ -331,8 +321,7 @@ class R1SafeEnv(R1BaseEnv):
         orbital_w = torch.cross(r, linear_momentum, dim=-1)
         cam_w = (spin_w + orbital_w).sum(dim=1)
 
-        # Desired CAM: current configuration, zero joint velocity,
-        # commanded base yaw velocity = 0 (compared to loco env).
+        # Desired CAM: current configuration, zero joint velocity, commanded base yaw velocity = 0 (compared to loco env).
         cam_des_w = torch.zeros_like(cam_w)
 
         return com_w, com_vel_w, cam_w, cam_des_w

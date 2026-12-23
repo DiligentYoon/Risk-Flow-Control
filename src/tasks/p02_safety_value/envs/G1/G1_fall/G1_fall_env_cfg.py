@@ -19,7 +19,7 @@ from ..G1_base_env_cfg import G1BaseEnvCfg
 @configclass
 class G1FallEnvCfg(G1BaseEnvCfg):
     ## ==================== Environment parameters ==================== ##
-    episode_length_s = 12.0
+    episode_length_s = 9.0
     sim_dt = 0.002
     decimation = 5
 
@@ -44,7 +44,7 @@ class G1FallEnvCfg(G1BaseEnvCfg):
 
     # === safety value config === #
     safety_history_length = 5
-    safety_state_space = 312 # 52*6
+    safety_state_space = 312 # 52*6 or 55*6
 
     termination_height  = 0.3
     phi_max = 3.14/4
@@ -145,9 +145,9 @@ class G1FallEnvCfg(G1BaseEnvCfg):
                 "velocity_range": {
                     "x": (-1.5, 1.5),
                     "y": (-1.5, 1.5),
-                    "roll": (-3.0, 3.0),
-                    "pitch": (-3.0, 3.0),
-                    "yaw": (-3.0, 3.0)
+                    "roll": (-2.0, 2.0),
+                    "pitch": (-2.0, 2.0),
+                    "yaw": (-2.0, 2.0)
                 }
             }
         )

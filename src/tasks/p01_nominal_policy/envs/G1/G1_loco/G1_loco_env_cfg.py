@@ -90,8 +90,8 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
             CurriculumParamCfg(
                 name="swing_deviation_weight",
                 attr_path="cfg/p_deviation_swing",
-                start_value=1.0,
-                end_value=4.0,
+                start_value=2.0,
+                end_value=8.0,
                 schedule="linear",
                 schedule_kwargs={"warmup": 0.4, "endup": 0.7},
             ),
@@ -118,7 +118,7 @@ class G1LocoEnvCfg(G1BaseEnvCfg):
     commands: UniformVelocityCommandCfg = UniformVelocityCommandCfg(
         asset_name="robot",
         resampling_time_range=(3.0, 4.0),
-        prob_standing_envs=0.1,
+        prob_standing_envs=0.2,
         prob_heading_envs=0.0,
         heading_command=False,
         heading_control_stiffness=0.0,
@@ -210,6 +210,8 @@ class G1LocoPlayEnvCfg(G1LocoEnvCfg):
             eye=(0.0, 3.0, 0.5),
             lookat=(0.0, 0.0, 0.0),
         )
+
+        self.commands.prob_standing_envs = 0.5
 
         self.plotter = PNGSavePlotter
 
